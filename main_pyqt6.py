@@ -1,12 +1,6 @@
-"""
-Ponto de entrada da aplicação PyQt6.
-
-Responsabilidade única: montar as dependências (settings, state, controllers)
-e abrir a janela principal. Nenhuma regra de negócio ou UI é construída aqui.
-"""
-
 from __future__ import annotations
 
+import logging
 import sys
 
 from PyQt6.QtGui import QFont
@@ -23,6 +17,8 @@ from frontend.pyqt_ui.pages.tasks_page import TasksPage
 from frontend.pyqt_ui.pages.notes_page import NotesPage
 from frontend.pyqt_ui.pages.focus_page import FocusPage
 
+
+
 PLACEHOLDER_PAGES = [
     ("focus", "Focus"),
     ("settings", "Configurações"),
@@ -31,6 +27,7 @@ PLACEHOLDER_PAGES = [
 def _configure_app_style(app: QApplication) -> None:
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
+
 
 
 def _build_controllers() -> dict:
@@ -51,7 +48,6 @@ def _register_pages(window: MainWindow) -> None:
     window.register_page("notes", "Notes", NotesPage())
     window.register_page("focus", "Focus Time", FocusPage())
 
-
 def main() -> int:
     app = QApplication(sys.argv)
     _configure_app_style(app)
@@ -68,12 +64,16 @@ def main() -> int:
         settings_store=settings_store,
         controllers=controllers,
     )
+
     _register_pages(window)
     window.show_page("dashboard")
-
     window.show()
 
     return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 
 
 if __name__ == "__main__":

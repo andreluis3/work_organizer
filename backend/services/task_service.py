@@ -1,4 +1,5 @@
 from backend.database import tasks_db
+from backend.services.xp_service import XPService, get_xp_service
 
 
 VALID_STATUSES = ("pendente", "pausada", "concluida")
@@ -18,9 +19,11 @@ LEGACY_STATUS_MAP = {
 
 
 class TaskService:
-    def __init__(self, repository=tasks_db):
+    def __init__(self, repository=tasks_db, xp_service: XPService | None = None):
         self.repository = repository
         self.repository.create_tables()
+        self.xp_service = xp_service if xp_service is not None else get_xp_service()
+        self.xp_service.ensure_ready()
 
     def create_task(self, title, subtasks=None, prioridade=1):
         clean_title = self._clean_title(title)
@@ -62,8 +65,7 @@ class TaskService:
         return self.get_task(task_id)
 
     def update_status(self, task_id, status):
-        next_status = self._normalize_status(status)
-        self.repository.update_task_status(task_id, next_status)
+        self._apply_status(task_id, status)
         return self.get_task(task_id)
 
     def toggle_status(self, task_id):
@@ -74,7 +76,7 @@ class TaskService:
         return self.update_status(task_id, STATUS_FLOW[current])
 
     def set_completed(self, task_id, completed):
-        self.repository.update_task_completion(task_id, 1 if completed else 0)
+        self._apply_status(task_id, "concluida" if completed else "pendente")
         return self.get_task(task_id)
 
     def set_subtask_completed(self, subtask_id, completed):
@@ -90,11 +92,24 @@ class TaskService:
         total = max(1, int(total_lessons))
         completed = max(0, min(int(completed_lessons), total))
         progress = int((completed / total) * 100)
-        self.repository.update_course(task_id, current_lesson, total, progress)
-        self.repository.update_task_status(
-            task_id,
-            "concluida" if progress >= 100 else "pendente",
-        )
+        status = "concluida" if progress >= 100 else "pendente"
+
+        # Curso, status e XP das aulas na mesma transação. Cursos pontuam por
+        # aula assistida (sem bônus de conclusão); desmarcar e remarcar uma
+        # aula nunca paga duas vezes (chave por curso + número da aula).
+        result = None
+        with self.repository.transaction() as conn:
+            task = self.repository.get_task(task_id, conn=conn)
+            self.repository.update_course(
+                task_id, current_lesson, total, progress, conn=conn
+            )
+            self.repository.update_task_status(task_id, status, conn=conn)
+            if task is not None and completed > 0:
+                xp_uid = self.repository.ensure_xp_uid(conn, task_id)
+                result = self.xp_service.grant_course_lessons(
+                    conn, xp_uid, task_id, task.get("title"), completed
+                )
+        self.xp_service.publish(result)
         return progress
 
     def get_stagnant_tasks(self, cutoff):
@@ -123,16 +138,43 @@ class TaskService:
     def get_history_items(self):
         return self.repository.get_history()
 
+    def _apply_status(self, task_id, status):
+        """Único caminho que muda o status de uma tarefa.
+
+        Lê o estado anterior, grava o novo e, se a tarefa passou de NÃO
+        concluída para concluída, concede o XP — tudo na mesma transação.
+        Se qualquer passo falhar, nada é gravado. Os listeners de XP só são
+        avisados depois do commit.
+        """
+        next_status = self._normalize_status(status)
+        result = None
+        with self.repository.transaction() as conn:
+            task = self.repository.get_task(task_id, conn=conn)
+            if task is None:
+                return None
+            was_done = self._is_done(task)
+            self.repository.update_task_status(task_id, next_status, conn=conn)
+            if next_status == "concluida" and not was_done:
+                xp_uid = self.repository.ensure_xp_uid(conn, task_id)
+                result = self.xp_service.grant_task_completion(
+                    conn, xp_uid, task_id, task.get("title"), task.get("type")
+                )
+        self.xp_service.publish(result)
+        return result
+
+    def _is_done(self, task):
+        return (
+            self._normalize_status(task.get("status")) == "concluida"
+            or int(task.get("concluida") or 0) == 1
+        )
+
     def _sync_task_from_subtasks(self, task_id):
         subtasks = self.repository.get_subtasks(task_id)
         if not subtasks:
             return False
 
         all_done = all(subtask.get("completed") for subtask in subtasks)
-        self.repository.update_task_status(
-            task_id,
-            "concluida" if all_done else "pendente",
-        )
+        self._apply_status(task_id, "concluida" if all_done else "pendente")
         return all_done
 
     def _enrich_task(self, task):

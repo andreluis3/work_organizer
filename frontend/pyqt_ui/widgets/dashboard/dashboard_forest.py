@@ -5,69 +5,75 @@ Painel "Floresta de foco": grid de árvores + estatísticas rápidas
 
 from __future__ import annotations
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from frontend.pyqt_ui.viewmodels.dashboard_viewmodel import ForestViewData
-from frontend.pyqt_ui.widgets.stat_card import StatCard
+from frontend.pyqt_ui.widgets.dashboard.dashboard_common import (
+    ElidedLabel,
+    MetricCard,
+    clear_layout,
+)
 
 TREES_PER_ROW = 4
+TREE_CELL_SIZE = 52
 
 
 class DashboardForestWidget(QFrame):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("dashboardCard")
+        self.setObjectName("dbCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
+        root.setContentsMargins(22, 20, 22, 20)
         root.setSpacing(10)
 
         title = QLabel("Floresta de foco")
-        title.setObjectName("dashboardSectionTitle")
+        title.setObjectName("dbSectionTitle")
         root.addWidget(title)
 
-        self.message_label = QLabel("Plante sua primeira arvore.")
-        self.message_label.setObjectName("forestMessage")
-        self.message_label.setWordWrap(True)
+        self.message_label = ElidedLabel("Plante sua primeira árvore.")
+        self.message_label.setObjectName("dbHint")
         root.addWidget(self.message_label)
 
-        self.forest_container = QWidget()
-        self.forest_grid = QGridLayout(self.forest_container)
-        self.forest_grid.setSpacing(6)
-        root.addWidget(self.forest_container)
+        self.forest_grid = QGridLayout()
+        self.forest_grid.setSpacing(8)
+        self.forest_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        root.addLayout(self.forest_grid)
+
+        root.addStretch(1)
 
         stats_row = QHBoxLayout()
-        stats_row.setSpacing(10)
-        self.total_focus_card = StatCard("Foco total", value="0 min")
-        self.productivity_card = StatCard("Produtividade", value="0%")
-        stats_row.addWidget(self.total_focus_card)
-        stats_row.addWidget(self.productivity_card)
+        stats_row.setSpacing(12)
+        self.total_focus_card = MetricCard("Foco total")
+        self.productivity_card = MetricCard("Produtividade")
+        stats_row.addWidget(self.total_focus_card, 1)
+        stats_row.addWidget(self.productivity_card, 1)
         root.addLayout(stats_row)
 
     def update_data(self, data: ForestViewData) -> None:
-        self.message_label.setText(data.message)
+        self.message_label.set_full_text(data.message)
 
-        while self.forest_grid.count():
-            item = self.forest_grid.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        clear_layout(self.forest_grid)
 
         if not data.trees:
-            empty = QLabel("Sem arvores por enquanto.")
-            empty.setObjectName("forestEmptyHint")
+            empty = QLabel("Sem árvores por enquanto.")
+            empty.setObjectName("dbEmptyHint")
             self.forest_grid.addWidget(empty, 0, 0)
         else:
             for index, tree in enumerate(data.trees):
-                row = index // TREES_PER_ROW
-                col = index % TREES_PER_ROW
-                tree_card = QFrame()
-                tree_card.setObjectName("treeCard")
-                tree_layout = QVBoxLayout(tree_card)
-                tree_layout.setContentsMargins(6, 6, 6, 6)
-                tree_label = QLabel(tree)
-                tree_label.setObjectName("treeEmoji")
-                tree_layout.addWidget(tree_label)
-                self.forest_grid.addWidget(tree_card, row, col)
+                cell = QFrame()
+                cell.setObjectName("dbTreeCell")
+                cell.setFixedSize(TREE_CELL_SIZE, TREE_CELL_SIZE)
+                cell_layout = QVBoxLayout(cell)
+                cell_layout.setContentsMargins(0, 0, 0, 0)
+                emoji = QLabel(tree)
+                emoji.setObjectName("dbTreeEmoji")
+                emoji.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                cell_layout.addWidget(emoji)
+                self.forest_grid.addWidget(
+                    cell, index // TREES_PER_ROW, index % TREES_PER_ROW
+                )
 
         self.total_focus_card.set_value(data.total_focus_text)
         self.total_focus_card.set_subtitle(data.total_focus_subtitle)

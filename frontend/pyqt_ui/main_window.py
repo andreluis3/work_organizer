@@ -5,6 +5,9 @@ Janela principal da aplicação PyQt6.
 Monta o casco visual (Sidebar + TopBar + área de páginas) e o sistema de
 navegação. Não contém regra de negócio: apenas orquestra qual página fica
 visível no QStackedWidget.
+
+Também hospeda os avisos flutuantes de XP ("+50 XP", "Subiu de nível!"),
+que aparecem em qualquer página.
 """
 
 from __future__ import annotations
@@ -22,8 +25,10 @@ from PyQt6.QtWidgets import (
 
 from frontend.app_state import AppState
 from frontend.config.settings import SettingsStore
+from frontend.pyqt_ui.viewmodels.xp_notifier import get_xp_notifier
 from frontend.pyqt_ui.widgets.sidebar import Sidebar
 from frontend.pyqt_ui.widgets.topbar import TopBar
+from frontend.pyqt_ui.widgets.xp_toast import XpToastHost
 from frontend.pyqt_ui.styles.loader import load_stylesheet
 
 class MainWindow(QMainWindow):
@@ -87,6 +92,12 @@ class MainWindow(QMainWindow):
         empty_placeholder.setObjectName("emptyPlaceholder")
         self.stack.addWidget(empty_placeholder)
 
+        # Avisos de XP por cima de qualquer página.
+        self.toast_host = XpToastHost(central)
+        notifier = get_xp_notifier()
+        notifier.xp_gained.connect(self._on_xp_gained)
+        notifier.level_up.connect(self._on_level_up)
+
     # ------------------------------------------------------------------
     # Sistema de navegação
     # ------------------------------------------------------------------
@@ -113,6 +124,18 @@ class MainWindow(QMainWindow):
 
     def _on_sidebar_collapsed_changed(self, collapsed: bool) -> None:
         self.app_state.sidebar_collapsed = collapsed
+
+    # ------------------------------------------------------------------
+    # Avisos de XP
+    # ------------------------------------------------------------------
+
+    def _on_xp_gained(self, result) -> None:
+        if self.app_state.notifications_enabled:
+            self.toast_host.show_xp(result)
+
+    def _on_level_up(self, result) -> None:
+        if self.app_state.notifications_enabled:
+            self.toast_host.show_level_up(result)
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(load_stylesheet())

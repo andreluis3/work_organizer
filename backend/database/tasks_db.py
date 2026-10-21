@@ -1,7 +1,9 @@
 import sqlite3
+import uuid
+from contextlib import contextmanager
 from datetime import datetime
 
-from backend.database.conexao import conectar
+from backend.database.conexao import conectar, transacao
 
 
 DATETIME_FMT = "%Y-%m-%d %H:%M:%S"
@@ -9,6 +11,10 @@ DATETIME_FMT = "%Y-%m-%d %H:%M:%S"
 
 def _now_str():
     return datetime.now().strftime(DATETIME_FMT)
+
+
+def _new_xp_uid():
+    return uuid.uuid4().hex
 
 
 def _dict_rows(cursor):
@@ -20,6 +26,29 @@ def _get_conn():
     conn = conectar()
     conn.row_factory = sqlite3.Row
     return conn
+
+
+@contextmanager
+def _connection(conn=None):
+    """Usa a conexão recebida (transação do chamador) ou abre/fecha uma própria.
+
+    Com conexão recebida NÃO há commit nem close aqui: quem abriu a transação
+    decide. Sem conexão recebida o comportamento é o de sempre (commit + close).
+    """
+    if conn is not None:
+        yield conn
+        return
+    own = _get_conn()
+    try:
+        yield own
+        own.commit()
+    finally:
+        own.close()
+
+
+def transaction():
+    """Transação atômica (BEGIN IMMEDIATE), reaproveitando a de conexao.py."""
+    return transacao()
 
 
 def _column_exists(cursor, table, column):
@@ -35,6 +64,7 @@ def _ensure_task_schema(cursor):
         "concluida": "INTEGER DEFAULT 0",
         "created_at": "TEXT",
         "updated_at": "TEXT",
+        "xp_uid": "TEXT",
     }
 
     for column, definition in additions.items():
@@ -60,6 +90,14 @@ def _ensure_task_schema(cursor):
         SET concluida = CASE WHEN status = 'concluida' THEN 1 ELSE COALESCE(concluida, 0) END
     """)
 
+    # Identificador estável para o XP (tasks.id pode ser reutilizado após exclusões).
+    cursor.execute("""
+        UPDATE tasks
+        SET xp_uid = lower(hex(randomblob(16)))
+        WHERE xp_uid IS NULL OR xp_uid = ''
+    """)
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_xp_uid ON tasks (xp_uid)")
+
 
 def create_tables():
     conn = _get_conn()
@@ -74,7 +112,8 @@ def create_tables():
             prioridade INTEGER DEFAULT 1,
             concluida INTEGER DEFAULT 0,
             created_at TEXT,
-            updated_at TEXT
+            updated_at TEXT,
+            xp_uid TEXT
         )
     """)
     _ensure_task_schema(cursor)
@@ -117,14 +156,29 @@ def create_task(title, type="task", prioridade=1):
     now = _now_str()
 
     cursor.execute("""
-        INSERT INTO tasks (title, type, status, prioridade, concluida, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (title, type, "pendente", int(prioridade), 0, now, now))
+        INSERT INTO tasks (title, type, status, prioridade, concluida, created_at, updated_at, xp_uid)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (title, type, "pendente", int(prioridade), 0, now, now, _new_xp_uid()))
 
     task_id = cursor.lastrowid
     conn.commit()
     conn.close()
     return task_id
+
+
+def ensure_xp_uid(conn, task_id):
+    """Devolve o xp_uid da tarefa, criando-o se faltar. Usa a transação do chamador."""
+    row = conn.execute("SELECT xp_uid FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None:
+        return None
+    if row["xp_uid"]:
+        return row["xp_uid"]
+    uid = _new_xp_uid()
+    conn.execute(
+        "UPDATE tasks SET xp_uid = ? WHERE id = ? AND (xp_uid IS NULL OR xp_uid = '')",
+        (uid, task_id),
+    )
+    return uid
 
 
 def add_subtask(task_id, description):
@@ -166,14 +220,13 @@ def get_tasks(status=None, order_by="recentes"):
     return tasks
 
 
-def get_task(task_id):
-    conn = _get_conn()
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT * FROM tasks WHERE id = ?
-    """, (task_id,))
-    row = cursor.fetchone()
-    conn.close()
+def get_task(task_id, conn=None):
+    with _connection(conn) as c:
+        cursor = c.cursor()
+        cursor.execute("""
+            SELECT * FROM tasks WHERE id = ?
+        """, (task_id,))
+        row = cursor.fetchone()
     return dict(row) if row else None
 
 
@@ -213,17 +266,15 @@ def update_subtask_status(subtask_id, completed):
     conn.close()
 
 
-def update_task_status(task_id, status):
-    conn = _get_conn()
-    cursor = conn.cursor()
+def update_task_status(task_id, status, conn=None):
     concluida = 1 if status == "concluida" else 0
-    cursor.execute("""
-        UPDATE tasks
-        SET status = ?, concluida = ?, updated_at = ?
-        WHERE id = ?
-    """, (status, concluida, _now_str(), task_id))
-    conn.commit()
-    conn.close()
+    with _connection(conn) as c:
+        cursor = c.cursor()
+        cursor.execute("""
+            UPDATE tasks
+            SET status = ?, concluida = ?, updated_at = ?
+            WHERE id = ?
+        """, (status, concluida, _now_str(), task_id))
 
 
 def update_task_title(task_id, title):
@@ -299,16 +350,14 @@ def get_course(task_id):
     return dict(row) if row else None
 
 
-def update_course(task_id, current_lesson, total_lessons, progress):
-    conn = _get_conn()
-    cursor = conn.cursor()
-    cursor.execute("""
-        UPDATE courses
-        SET current_lesson = ?, total_lessons = ?, progress = ?
-        WHERE task_id = ?
-    """, (current_lesson, int(total_lessons), int(progress), task_id))
-    conn.commit()
-    conn.close()
+def update_course(task_id, current_lesson, total_lessons, progress, conn=None):
+    with _connection(conn) as c:
+        cursor = c.cursor()
+        cursor.execute("""
+            UPDATE courses
+            SET current_lesson = ?, total_lessons = ?, progress = ?
+            WHERE task_id = ?
+        """, (current_lesson, int(total_lessons), int(progress), task_id))
 
 
 def add_history(task_id, title, completed_at):

@@ -3,10 +3,14 @@
 Serviço de agregação do Dashboard.
 
 Responsabilidade única: montar o DashboardSnapshot combinando
-DashboardRepository (dados brutos), ForestService (floresta) e
-TaskService (última task/curso/produtividade). Nenhuma SQL direta aqui,
-nenhuma UI. Migração das regras de negócio que estavam soltas dentro do
-antigo DashboardDataProvider (frontend/telas/dashboard.py).
+DashboardRepository (dados brutos), ForestService (floresta),
+TaskService (última task/curso/produtividade) e XPService (XP/nível reais).
+Nenhuma SQL direta aqui, nenhuma UI.
+
+O DashboardSnapshot é o CONTRATO de dados do dashboard: só tipos simples,
+sem nada de Qt, e com `to_dict()` serializável em JSON. Qualquer cliente
+(desktop PyQt6 hoje; app mobile ou site amanhã, via API) consome os mesmos
+fatos e decide sozinho como apresentá-los.
 """
 
 from __future__ import annotations
@@ -18,6 +22,9 @@ from datetime import date, datetime, timedelta
 from backend.database.dashboard_repository import DashboardRepository
 from backend.services.forest_service import ForestService, ForestSnapshot
 from backend.services.task_service import TaskService
+from backend.services.xp_service import XPService, get_xp_service
+
+SNAPSHOT_SCHEMA_VERSION = 1
 
 LEVEL_TITLES = [
     "Deep Worker",
@@ -27,9 +34,8 @@ LEVEL_TITLES = [
     "Master of Consistency",
 ]
 
-SESSIONS_PER_LEVEL = 4
-XP_GOAL = 100
 DEFAULT_GOAL_TARGET = 5
+RECENT_XP_LIMIT = 3
 
 
 @dataclass(slots=True)
@@ -37,7 +43,9 @@ class DashboardSnapshot:
     user_name: str
 
     xp: int
+    """XP acumulado DENTRO do nível atual."""
     xp_goal: int
+    """XP necessário para sair do nível atual."""
     level: int
     level_title: str
 
@@ -73,6 +81,13 @@ class DashboardSnapshot:
     task_focus: list[dict] = field(default_factory=list)
     """[{"label": "Relatório X", "minutes": 120}, ...] — top tasks por foco."""
 
+    xp_total: int = 0
+    """XP total acumulado (todas as atividades, desde sempre)."""
+
+    recent_xp: list[dict] = field(default_factory=list)
+    """[{"activity_type": "task_completed", "title": "...", "xp": 50,
+         "created_at": "2026-10-19 14:32:10"}, ...] — mais recentes primeiro."""
+
     @property
     def xp_progress(self) -> float:
         return self.xp / self.xp_goal if self.xp_goal else 0.0
@@ -83,6 +98,70 @@ class DashboardSnapshot:
             return 0.0
         return min(1.0, self.goal_current / self.goal_target)
 
+    def to_dict(self) -> dict:
+        """Representação JSON-safe do snapshot (para API/app/site)."""
+        return {
+            "schema_version": SNAPSHOT_SCHEMA_VERSION,
+            "user_name": self.user_name,
+            "xp": {
+                "total": self.xp_total,
+                "in_level": self.xp,
+                "for_next_level": self.xp_goal,
+                "percent": round(self.xp_progress * 100, 1),
+                "level": self.level,
+                "level_title": self.level_title,
+                "recent": [dict(item) for item in self.recent_xp],
+            },
+            "streak": self.streak,
+            "today": {
+                "sessions": self.today_sessions,
+                "minutes": self.today_minutes,
+            },
+            "goal": {
+                "target": self.goal_target,
+                "current": self.goal_current,
+                "percent": round(self.goal_progress * 100, 1),
+            },
+            "totals": {
+                "minutes": self.total_minutes,
+                "sessions": self.total_sessions,
+                "productivity_percent": self.productivity_percent,
+            },
+            "last_session": (
+                None
+                if self.last_session_duration_min is None
+                else {
+                    "duration_min": self.last_session_duration_min,
+                    "task_name": self.last_session_task_name,
+                    "time": self.last_session_time,
+                }
+            ),
+            "last_task": (
+                None
+                if not self.last_task_name
+                else {
+                    "name": self.last_task_name,
+                    "progress_label": self.last_task_progress_label,
+                    "status_label": self.last_task_status_label,
+                }
+            ),
+            "current_course": (
+                None
+                if not self.current_course_name
+                else {
+                    "name": self.current_course_name,
+                    "lesson": self.current_course_lesson,
+                    "progress_label": self.current_course_progress_label,
+                }
+            ),
+            "forest": {
+                "trees": list(self.forest.trees),
+                "message": self.forest.message,
+            },
+            "week_focus": [dict(item) for item in self.week_focus],
+            "task_focus": [dict(item) for item in self.task_focus],
+        }
+
 
 class DashboardService:
     def __init__(
@@ -90,10 +169,12 @@ class DashboardService:
         repository: DashboardRepository | None = None,
         forest_service: ForestService | None = None,
         task_service: TaskService | None = None,
+        xp_service: XPService | None = None,
     ) -> None:
         self.repository = repository or DashboardRepository()
         self.forest_service = forest_service or ForestService()
         self.task_service = task_service or TaskService()
+        self.xp_service = xp_service or get_xp_service()
 
     # ------------------------------------------------------------------
     # API pública
@@ -104,8 +185,7 @@ class DashboardService:
         total_minutes, total_sessions = self.repository.get_totals()
         week_focus = self.repository.get_week_sessions()
 
-        level = self._compute_level(total_sessions)
-        xp = self._compute_xp(total_sessions)
+        xp_progress = self.xp_service.get_progress()
 
         last_session = self._build_last_session(self.repository.get_last_session())
         last_task_name, last_task_progress, last_task_status = self._build_last_task()
@@ -113,10 +193,10 @@ class DashboardService:
 
         return DashboardSnapshot(
             user_name=self._get_user_name(),
-            xp=xp,
-            xp_goal=XP_GOAL,
-            level=level,
-            level_title=self._resolve_level_title(level),
+            xp=xp_progress.xp_in_level,
+            xp_goal=xp_progress.xp_for_next_level,
+            level=xp_progress.level,
+            level_title=self._resolve_level_title(xp_progress.level),
             streak=self._compute_streak(),
             today_sessions=today_sessions,
             today_minutes=today_minutes,
@@ -137,30 +217,38 @@ class DashboardService:
             forest=self.forest_service.build(total_sessions),
             week_focus=week_focus,
             task_focus=self._build_task_focus(),
+            xp_total=xp_progress.total_xp,
+            recent_xp=self._build_recent_xp(),
         )
 
     def get_dynamic_message(self, snapshot: DashboardSnapshot) -> str:
         """Mensagem motivacional baseada no progresso da meta diária."""
         remaining = max(0, snapshot.goal_target - snapshot.today_sessions)
         if snapshot.today_sessions == 0:
-            return "Bora comecar o dia e plantar sua primeira sessao."
+            return "Bora começar o dia e plantar sua primeira sessão."
         if snapshot.today_sessions >= snapshot.goal_target:
-            return "Meta concluida. Seu ritmo hoje esta forte."
+            return "Meta concluída. Seu ritmo hoje está forte."
         if snapshot.today_sessions == 1:
-            return "Voce ja fez 1 sessao hoje."
+            return "Você já fez 1 sessão hoje."
         if remaining == 1:
-            return "Falta 1 sessao para sua meta."
-        return f"Faltam {remaining} sessoes para sua meta."
+            return "Falta 1 sessão para sua meta."
+        return f"Faltam {remaining} sessões para sua meta."
 
     # ------------------------------------------------------------------
     # XP / Nível / Streak
     # ------------------------------------------------------------------
 
-    def _compute_xp(self, total_sessions: int) -> int:
-        return int((total_sessions % SESSIONS_PER_LEVEL) * (XP_GOAL / SESSIONS_PER_LEVEL))
-
-    def _compute_level(self, total_sessions: int) -> int:
-        return max(1, (total_sessions // SESSIONS_PER_LEVEL) + 1)
+    def _build_recent_xp(self) -> list[dict]:
+        events = self.xp_service.get_recent_activity(RECENT_XP_LIMIT)
+        return [
+            {
+                "activity_type": event.get("activity_type"),
+                "title": event.get("title"),
+                "xp": int(event.get("xp") or 0),
+                "created_at": event.get("created_at"),
+            }
+            for event in events
+        ]
 
     def _resolve_level_title(self, level: int) -> str:
         index = min(len(LEVEL_TITLES) - 1, max(0, level - 1))
@@ -207,7 +295,7 @@ class DashboardService:
         duration = int(row.get("duracao_min") or 0)
         task_name = self.repository.resolve_task_name(row.get("tarefa_id"))
         if not task_name:
-            task_name = row.get("observacao") or "Sessao de foco"
+            task_name = row.get("observacao") or "Sessão de foco"
 
         time_value = row.get("fim") or row.get("inicio")
         time_label = self._format_clock(time_value)
@@ -257,9 +345,12 @@ class DashboardService:
         return latest.get("title", "Curso atual"), lesson, progress_label
 
     def _task_progress_label(self, task: dict) -> str:
+        if str(task.get("status") or "").lower() in ("concluida", "done"):
+            return "100%"
+
         subtasks = task.get("subtasks") or []
         if not subtasks:
-            return self._format_task_status(task.get("status"))
+            return "Sem subtarefas"
 
         completed = sum(1 for item in subtasks if item.get("completed"))
         total = len(subtasks)
@@ -297,7 +388,7 @@ class DashboardService:
 
     def _get_user_name(self) -> str:
         raw_name = getpass.getuser().replace("_", " ").strip()
-        return raw_name.title() if raw_name else "Usuario"
+        return raw_name.title() if raw_name else "Usuário"
 
     def _format_clock(self, value: str | None) -> str | None:
         if not value:
@@ -309,10 +400,11 @@ class DashboardService:
 
     def _format_task_status(self, status: str | None) -> str:
         mapping = {
-            "done": "Concluida",
+            "done": "Concluída",
             "in_progress": "Em progresso",
             "pending": "Pendente",
-            "concluida": "Concluida",
+            "concluida": "Concluída",
+            "pausada": "Pausada",
             "pendente": "Pendente",
         }
         return mapping.get(str(status or "").lower(), "Sem status")

@@ -1,48 +1,56 @@
 """
-Seção "Resumo do dia": mensagem dinâmica + 3 StatCards
+Seção "Resumo do dia": título + mensagem dinâmica + 3 cards de métrica
 (última sessão, última task, curso atual).
+
+Sem moldura externa: os cards respiram direto sobre o fundo da página.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from frontend.pyqt_ui.viewmodels.dashboard_viewmodel import HeroViewData
-from frontend.pyqt_ui.widgets.stat_card import StatCard
+from frontend.pyqt_ui.widgets.dashboard.dashboard_common import ElidedLabel, MetricCard
 
 
-class DashboardHeroWidget(QFrame):
-    def __init__(self, parent=None) -> None:
+class DashboardHeroWidget(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("dashboardCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
+        root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
 
-        title = QLabel("Resumo do dia")
-        title.setObjectName("dashboardSectionTitle")
-        root.addWidget(title)
+        header_row = QHBoxLayout()
+        header_row.setSpacing(16)
 
-        self.dynamic_message_label = QLabel("Seu progresso aparece aqui.")
-        self.dynamic_message_label.setObjectName("dashboardDynamicMessage")
-        root.addWidget(self.dynamic_message_label)
+        title = QLabel("Resumo do dia")
+        title.setObjectName("dbSectionTitle")
+        header_row.addWidget(title)
+
+        self.dynamic_message_label = ElidedLabel("Seu progresso aparece aqui.")
+        self.dynamic_message_label.setObjectName("dbHint")
+        self.dynamic_message_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        header_row.addWidget(self.dynamic_message_label, 1)
+        root.addLayout(header_row)
 
         cards_row = QHBoxLayout()
-        cards_row.setSpacing(12)
+        cards_row.setSpacing(14)
 
-        self.last_session_card = StatCard("Ultima sessao")
-        self.last_task_card = StatCard("Ultima task")
-        self.course_card = StatCard("Curso atual")
+        self.last_session_card = MetricCard("Última sessão")
+        self.last_task_card = MetricCard("Última task")
+        self.course_card = MetricCard("Curso atual")
 
-        cards_row.addWidget(self.last_session_card)
-        cards_row.addWidget(self.last_task_card)
-        cards_row.addWidget(self.course_card)
-
+        cards_row.addWidget(self.last_session_card, 1)
+        cards_row.addWidget(self.last_task_card, 1)
+        cards_row.addWidget(self.course_card, 1)
         root.addLayout(cards_row)
 
     def update_data(self, data: HeroViewData) -> None:
-        self.dynamic_message_label.setText(data.dynamic_message)
+        self.dynamic_message_label.set_full_text(data.dynamic_message)
 
         self.last_session_card.set_value(data.last_session_value)
         self.last_session_card.set_subtitle(data.last_session_subtitle)
