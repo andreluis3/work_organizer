@@ -20,12 +20,12 @@ ICON_DIR = Path(__file__).resolve().parents[2] / "assets" / "icons"
 
 # (chave interna, rótulo exibido, arquivo do ícone)
 NAV_ITEMS = [
-    ("dashboard", "Dashboard", "home.png"),
-    ("tasks", "Tasks", "task.png"),
-    ("agenda", "Agenda", "calendar.png"),
-    ("notes", "Notes", "leaf.png"),
-    ("focus", "Focus", "png1.png"),
-    ("settings", "Configurações", "png2.png"),
+    ("dashboard", "Dashboard", "dashboard.svg"),
+    ("tasks", "Tasks", "tasks.svg"),
+    ("agenda", "Agenda", "agenda.svg"),
+    ("notes", "Notes", "Notes.svg"),
+    ("focus", "Focus", "FocusWatch.svg"),
+    ("settings", "Configurações", "config.svg"),
 ]
 
 
