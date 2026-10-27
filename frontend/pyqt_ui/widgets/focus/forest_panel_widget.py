@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QFrame, QGridLayout, QLabel, QVBoxLayout
 
 class ForestPanelWidget(QFrame):
     COLUMNS = 4
-
+    
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("forestPanel")

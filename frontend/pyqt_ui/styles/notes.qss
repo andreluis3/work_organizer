@@ -1,80 +1,390 @@
+/* ==========================================================================
+   Notes — layout inspirado no Notion, usando a paleta global do Work Organizer
+   fundo #111318 · superfície #191D25 · borda #252B36 · azul #5B8DEF
+   texto #E5EAF2 · ciano #39C6B4
+   Tons auxiliares (texto secundário #8B94A7, hover/seleção) são variações
+   transparentes/neutras da mesma paleta, sem criar cores novas de destaque.
+   ========================================================================== */
+
+QWidget#notesWorkspace {
+    background-color: transparent;
+    border: none;
+}
+
+/* ---------- Sidebar ---------- */
 QFrame#notesSidebar {
-    background-color: #0B1220;
-    border: 1px solid #1F2937;
-    border-radius: 16px;
+    background-color: transparent;
+    border: none;
+    border-right: 1px solid #252B36;
 }
 QLabel#notesSidebarTitle {
-    color: #F8FBFF;
-    font-size: 18px;
+    color: #E5EAF2;
+    font-size: 20px;
     font-weight: 700;
 }
+QFrame#notesSidebar QLineEdit#searchInput {
+    background-color: #191D25;
+    border: 1px solid #252B36;
+    border-radius: 8px;
+    padding: 8px 10px;
+    color: #E5EAF2;
+    selection-background-color: #5B8DEF;
+}
+QFrame#notesSidebar QLineEdit#searchInput:hover {
+    border-color: #343C4B;
+}
+QFrame#notesSidebar QLineEdit#searchInput:focus {
+    border: 1px solid #5B8DEF;
+}
+
+QFrame#notesSidebar QPushButton#primaryButton {
+    background-color: #5B8DEF;
+    color: #FFFFFF;
+    border: 1px solid #5B8DEF;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+}
+QFrame#notesSidebar QPushButton#primaryButton[joined="true"] {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+QFrame#notesSidebar QPushButton#primaryButton:hover {
+    background-color: #6E9BF2;
+    border-color: #6E9BF2;
+}
+QFrame#notesSidebar QPushButton#primaryButton:pressed {
+    background-color: #4A7BDB;
+    border-color: #4A7BDB;
+}
+QFrame#notesSidebar QPushButton#primaryButton:focus {
+    border: 1px solid #E5EAF2;
+}
+QFrame#notesSidebar QPushButton#newNoteMenuButton {
+    background-color: #5B8DEF;
+    color: #FFFFFF;
+    border: 1px solid #5B8DEF;
+    border-left: 1px solid #4A7BDB;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+    padding: 8px 0;
+}
+QFrame#notesSidebar QPushButton#newNoteMenuButton:hover {
+    background-color: #6E9BF2;
+    border-color: #6E9BF2;
+}
+QFrame#notesSidebar QPushButton#newNoteMenuButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+
+QLabel#notesSectionLabel {
+    color: #8B94A7;
+    font-size: 12px;
+    font-weight: 600;
+}
+QLabel#notesCountBadge {
+    color: #8B94A7;
+    background-color: #191D25;
+    border-radius: 8px;
+    padding: 1px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QFrame#notesSidebar QScrollArea#sectionScroll,
+QFrame#notesSidebar QWidget#notesListContainer {
+    background: transparent;
+    border: none;
+}
+QLabel#sectionEmptyHint {
+    color: #8B94A7;
+    font-size: 12px;
+    padding: 18px 8px;
+}
+
 QFrame#noteRow {
-    background-color: #111827;
+    background-color: transparent;
+    border: 1px solid transparent;
     border-radius: 8px;
 }
 QFrame#noteRow:hover {
-    background-color: #172036;
+    background-color: rgba(229, 234, 242, 14);
 }
 QFrame#noteRow[active="true"] {
-    background-color: #172036;
-    border: 1px solid #38BDF8;
+    background-color: rgba(91, 141, 239, 38);
+    border: 1px solid rgba(91, 141, 239, 90);
 }
 QLabel#noteRowTitle {
-    color: #F8FBFF;
+    color: #E5EAF2;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
+    background: transparent;
 }
 QLabel#noteRowDate {
-    color: #8A96AC;
-    font-size: 10px;
+    color: #8B94A7;
+    font-size: 11px;
+    background: transparent;
 }
 QPushButton#pinButton {
     background: transparent;
-    border: none;
-    color: #FACC15;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: #8B94A7;
     font-size: 14px;
 }
-QLineEdit#noteTitleInput {
-    background-color: #111827;
-    border: 1px solid #263449;
+QPushButton#pinButton[pinned="true"] {
+    color: #5B8DEF;
+}
+QPushButton#pinButton:hover {
+    background-color: rgba(229, 234, 242, 22);
+}
+
+QFrame#notesSidebar QScrollBar:vertical {
+    width: 8px;
+    background: transparent;
+    margin: 2px;
+}
+QFrame#notesSidebar QScrollBar::handle:vertical {
+    background-color: #252B36;
+    border-radius: 4px;
+    min-height: 28px;
+}
+QFrame#notesSidebar QScrollBar::handle:vertical:hover {
+    background-color: #343C4B;
+}
+QFrame#notesSidebar QScrollBar::add-line:vertical,
+QFrame#notesSidebar QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QFrame#notesSidebar QScrollBar::add-page:vertical,
+QFrame#notesSidebar QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+
+/* ---------- Painel do editor (sem “cartão”: documento contínuo) ---------- */
+QWidget#notesEditorPanel {
+    background-color: transparent;
+    border: none;
+}
+
+QLabel#notesStatusLabel {
+    color: #8B94A7;
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 11px;
+    background-color: transparent;
+}
+QLabel#notesStatusLabel[level="success"] {
+    color: #39C6B4;
+    background-color: rgba(57, 198, 180, 30);
+}
+QLabel#notesStatusLabel[level="pending"] {
+    color: #E5EAF2;
+    background-color: #191D25;
+}
+QLabel#notesStatusLabel[level="warning"] {
+    color: #F59E0B;
+    background-color: rgba(245, 158, 11, 28);
+}
+
+QToolButton#notesMoreButton {
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 8px;
-    padding: 8px 12px;
-    color: #F8FBFF;
+    color: #8B94A7;
     font-size: 18px;
     font-weight: 700;
+    min-width: 30px;
+    min-height: 28px;
 }
-QTextEdit#notesEditor {
-    background-color: #0D1117;
-    border: 1px solid #263449;
-    border-radius: 14px;
-    padding: 14px;
-    color: #E6EDF3;
+QToolButton#notesMoreButton:hover {
+    background-color: rgba(229, 234, 242, 18);
+    color: #E5EAF2;
 }
-QFrame#slashMenu {
-    background-color: #111827;
-    border: 1px solid #263449;
+QToolButton#notesMoreButton:focus {
+    border: 1px solid #5B8DEF;
+}
+QToolButton#notesMoreButton::menu-indicator {
+    image: none;
+    width: 0;
+}
+QToolButton#notesMoreButton:disabled {
+    color: #343C4B;
+}
+
+QMenu {
+    background-color: #191D25;
+    border: 1px solid #252B36;
     border-radius: 8px;
+    padding: 4px;
+    color: #E5EAF2;
+}
+QMenu::item {
+    padding: 7px 18px;
+    border-radius: 6px;
+}
+QMenu::item:selected {
+    background-color: rgba(91, 141, 239, 55);
+}
+QMenu::separator {
+    height: 1px;
+    background: #252B36;
+    margin: 4px 6px;
+}
+
+QLineEdit#noteTitleInput {
+    background: transparent;
+    border: none;
+    padding: 4px 0;
+    color: #E5EAF2;
+    font-size: 30px;
+    font-weight: 700;
+    selection-background-color: #5B8DEF;
+}
+QLineEdit#noteTitleInput:disabled {
+    color: #343C4B;
+}
+QLabel#noteMetaLabel {
+    color: #8B94A7;
+    font-size: 12px;
+}
+
+/* ---------- Barra de formatação ---------- */
+QFrame#notesToolbar {
+    background-color: #191D25;
+    border: 1px solid #252B36;
+    border-radius: 10px;
+}
+QFrame#notesToolbar QPushButton#toolbarButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: #E5EAF2;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 6px;
+}
+QFrame#notesToolbar QPushButton#toolbarButton[glyph="bold"] {
+    font-weight: 900;
+}
+QFrame#notesToolbar QPushButton#toolbarButton[glyph="italic"] {
+    font-style: italic;
+    font-family: "Georgia", "Times New Roman", serif;
+    font-size: 14px;
+}
+QFrame#notesToolbar QPushButton#toolbarButton[glyph="symbol"] {
+    font-size: 16px;
+}
+QFrame#notesToolbar QPushButton#toolbarButton[glyph="mono"] {
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 12px;
+}
+QFrame#notesToolbar QPushButton#toolbarButton:hover {
+    background-color: rgba(229, 234, 242, 20);
+}
+QFrame#notesToolbar QPushButton#toolbarButton:pressed {
+    background-color: rgba(229, 234, 242, 32);
+}
+QFrame#notesToolbar QPushButton#toolbarButton:checked {
+    background-color: rgba(91, 141, 239, 55);
+    color: #5B8DEF;
+    border: 1px solid rgba(91, 141, 239, 90);
+}
+QFrame#notesToolbar QPushButton#toolbarButton:focus {
+    border: 1px solid #5B8DEF;
+}
+QFrame#notesToolbar QPushButton#toolbarButton:disabled {
+    color: #3A4252;
+    background: transparent;
+}
+QFrame#notesToolbar QWidget#toolbarSeparator {
+    background-color: #252B36;
+}
+QFrame#notesToolbar QLabel#toolbarHint {
+    color: #8B94A7;
+    font-size: 11px;
+    border: 1px solid #252B36;
+    border-radius: 6px;
+    padding: 3px 8px;
+}
+
+/* ---------- Editor ---------- */
+QTextEdit#notesEditor {
+    background: transparent;
+    border: none;
+    padding-top: 6px;
+    color: #E5EAF2;
+    selection-background-color: rgba(91, 141, 239, 110);
+    selection-color: #FFFFFF;
+}
+QTextEdit#notesEditor QScrollBar:vertical {
+    width: 8px;
+    background: transparent;
+    margin: 2px;
+}
+QTextEdit#notesEditor QScrollBar::handle:vertical {
+    background-color: #252B36;
+    border-radius: 4px;
+    min-height: 28px;
+}
+QTextEdit#notesEditor QScrollBar::handle:vertical:hover {
+    background-color: #343C4B;
+}
+QTextEdit#notesEditor QScrollBar::add-line:vertical,
+QTextEdit#notesEditor QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
+QFrame#slashMenu {
+    background-color: #191D25;
+    border: 1px solid #252B36;
+    border-radius: 10px;
 }
 QListWidget#slashMenuList {
     background: transparent;
     border: none;
-    color: #F8FBFF;
+    color: #E5EAF2;
     font-size: 13px;
+    outline: none;
 }
-QListWidget#slashMenuList::item:selected {
-    background-color: #263449;
+QListWidget#slashMenuList::item {
+    padding: 5px 8px;
     border-radius: 6px;
 }
+QListWidget#slashMenuList::item:hover {
+    background-color: rgba(229, 234, 242, 16);
+}
+QListWidget#slashMenuList::item:selected {
+    background-color: rgba(91, 141, 239, 60);
+    color: #E5EAF2;
+}
+
+/* ---------- Rodapé ---------- */
+QWidget#notesFooterDivider {
+    background-color: #252B36;
+}
 QLabel#notesTagsLabel {
-    color: #22C55E;
+    color: #8B94A7;
+    font-size: 12px;
+}
+QLabel#noteTag {
+    color: #5B8DEF;
+    background-color: rgba(91, 141, 239, 32);
+    border-radius: 10px;
+    padding: 3px 11px;
     font-size: 12px;
     font-weight: 600;
 }
-QLabel#notesInsightLabel {
-    color: #38BDF8;
-    font-size: 12px;
+QLabel#notesFooterHint {
+    color: #8B94A7;
+    font-size: 11px;
 }
-QLabel#notesStatusLabel {
-    color: #94A3B8;
+QLabel#notesInsightLabel {
+    color: #E5EAF2;
     font-size: 12px;
+    padding: 8px 12px;
+    background-color: #191D25;
+    border-left: 3px solid #39C6B4;
+    border-radius: 6px;
 }

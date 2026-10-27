@@ -29,6 +29,7 @@ class NotesPage(BasePage):
 
     def _build_ui(self) -> None:
         row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
 
         self.sidebar = NotesSidebar()
@@ -39,9 +40,10 @@ class NotesPage(BasePage):
         row.addWidget(self.sidebar)
 
         editor_panel = QWidget()
+        editor_panel.setObjectName("notesEditorPanel")
         editor_layout = QVBoxLayout(editor_panel)
-        editor_layout.setContentsMargins(0, 0, 0, 0)
-        editor_layout.setSpacing(10)
+        editor_layout.setContentsMargins(20, 20, 20, 20)
+        editor_layout.setSpacing(12)
 
         header_row = QHBoxLayout()
         self.title_input = QLineEdit()
@@ -81,6 +83,7 @@ class NotesPage(BasePage):
         row.addWidget(editor_panel, stretch=1)
 
         container = QWidget()
+        container.setObjectName("notesWorkspace")
         container.setLayout(row)
         self.add_content_widget(container)
 
