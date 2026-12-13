@@ -9,6 +9,9 @@ from pathlib import Path
 class AppSettings:
     theme: str = "dark"
     accent: str = "blue"
+    # Novo campo sempre ao FINAL: construtores antigos (posicionais ou por
+    # nome) continuam válidos e recebem True por padrão.
+    sound_enabled: bool = True
 
 
 class SettingsStore:
@@ -25,9 +28,14 @@ class SettingsStore:
         except (OSError, ValueError):
             return AppSettings()
 
+        if not isinstance(data, dict):
+            return AppSettings()
+
         return AppSettings(
             theme=data.get("theme", "dark"),
             accent=data.get("accent", "blue"),
+            # Arquivo antigo (sem o campo) ou valor inválido -> True.
+            sound_enabled=self._as_bool(data.get("sound_enabled"), default=True),
         )
 
     def save(self, settings: AppSettings) -> None:
@@ -35,6 +43,11 @@ class SettingsStore:
         payload = {
             "theme": settings.theme,
             "accent": settings.accent,
+            "sound_enabled": bool(settings.sound_enabled),
         }
         with self.path.open("w", encoding="utf-8") as file:
             json.dump(payload, file, ensure_ascii=True, indent=2)
+
+    @staticmethod
+    def _as_bool(value: object, default: bool) -> bool:
+        return value if isinstance(value, bool) else default

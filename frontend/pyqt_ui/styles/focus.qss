@@ -1,243 +1,311 @@
-/* ===== Focus Time / Pomodoro ===== */
+/* ===== Focus Time / Pomodoro — tela redesenhada =====
+ *
+ * Regras:
+ * - O fundo do #focusPage é o mesmo de antes (identidade do Work Organizer).
+ * - Superfícies são translúcidas (branco com pouca opacidade): funcionam sobre
+ *   qualquer fundo e não competem com ele.
+ * - Acentos: azul #5B8DEF (interação), ciano #39C6B4 (progresso), âmbar (pausado).
+ *   Os mesmos valores estão em widgets/focus/focus_theme.py (usado nos desenhos).
+ * - Tudo escopado em #focusPage, e este arquivo é o último da lista do loader,
+ *   então estas regras vencem as globais sem tocar nas outras páginas.
+ */
 
 #focusPage {
     background-color: #07131d;
 }
 
+#focusPage QLabel,
+#focusPage QPushButton,
+#focusPage QToolButton,
+#focusPage QSpinBox {
+    font-family: "Inter", "Segoe UI", "Arial";
+}
+
+/* --- painéis laterais --- */
+
 #metricsPanel,
 #forestPanel {
-    background-color: #0c1a26;
+    background-color: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 18px;
 }
 
 #focusCenterPanel {
-    background-color: #091723;
-    border-radius: 22px;
+    background-color: transparent;
 }
 
-#panelHeader {
-    color: #7dcad0;
-    font-size: 14px;
+#focusPage #panelHeader {
+    color: #8B95A7;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
-    padding-bottom: 4px;
+    padding-bottom: 2px;
+    background: transparent;
 }
 
 /* --- métricas --- */
 
 #metricCard {
-    background-color: #10212e;
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.05);
     border-radius: 14px;
 }
 
-#metricTitle {
-    color: #78bfc5;
+#focusPage #metricTitle {
+    color: #8B95A7;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
+    background: transparent;
 }
 
-#metricValue {
-    color: #f1feff;
+#focusPage #metricValue {
+    color: #E5EAF2;
     font-size: 22px;
     font-weight: 700;
+    background: transparent;
+}
+
+#focusPage #metricSubtitle {
+    color: #7FA8F5;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+
+#focusPage #metricCaption {
+    color: #6C7689;
+    font-size: 10px;
+    background: transparent;
+}
+
+/* --- centro: título, seletor, estado --- */
+
+#focusPage #focusHeading {
+    color: #E5EAF2;
+    font-size: 22px;
+    font-weight: 700;
+    background: transparent;
+}
+
+#focusPage #focusSubheading {
+    color: #8B95A7;
+    font-size: 13px;
+    background: transparent;
 }
 
 #statusChip {
-    background-color: #102736;
-    color: #9adce2;
-    border-radius: 10px;
-    padding: 8px 14px;
-    font-size: 12px;
-    font-weight: 700;
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 15px;
 }
 
-#statusChip[running="true"] {
-    background-color: #0ec7cf;
-    color: #031116;
-}
-
-/* --- centro / timer --- */
-
-#focusModeLabel {
-    color: #77b8be;
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 2px;
-}
-
-#levelLabel {
-    color: #d8fbff;
-    font-size: 16px;
-    font-weight: 700;
-}
-
-#xpBar {
-    background-color: #122433;
-    border: none;
-    border-radius: 7px;
-    height: 14px;
-}
-
-#xpBar::chunk {
-    background-color: #00F5FF;
-    border-radius: 7px;
-}
-
-#xpLabel {
-    color: #00F5FF;
+#focusPage #statusText {
+    color: #C9D2E0;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
+    background: transparent;
 }
 
-#minutesCaption {
-    color: #8fd8df;
-    font-size: 13px;
-    font-weight: 700;
+#statusDot {
+    background-color: #6F7A8C;
+    border-radius: 4px;
 }
 
-#minutesInput {
-    background-color: #102434;
-    border: 2px solid #1fd6df;
-    border-radius: 8px;
-    color: #efffff;
-    font-size: 16px;
-    font-weight: 700;
-    padding: 6px;
+#statusChip[tone="focus"] {
+    background-color: rgba(57, 198, 180, 0.12);
+    border-color: rgba(57, 198, 180, 0.35);
 }
+#statusChip[tone="focus"] #statusDot { background-color: #39C6B4; }
 
-#minutesInput:disabled {
-    border-color: #234450;
-    color: #6f939a;
+#statusChip[tone="break"] {
+    background-color: rgba(91, 141, 239, 0.12);
+    border-color: rgba(91, 141, 239, 0.35);
 }
+#statusChip[tone="break"] #statusDot { background-color: #5B8DEF; }
 
-#primaryButton {
-    background-color: #0ec7cf;
-    border: 2px solid #b7fbff;
-    border-radius: 14px;
-    color: #031116;
-    font-size: 15px;
-    font-weight: 700;
-    padding: 12px 26px;
+#statusChip[tone="paused"] {
+    background-color: rgba(232, 177, 79, 0.10);
+    border-color: rgba(232, 177, 79, 0.30);
 }
+#statusChip[tone="paused"] #statusDot { background-color: #E8B14F; }
 
-#primaryButton:hover {
-    background-color: #09aab1;
-}
+/* --- controles --- */
 
-#resetButton {
-    background-color: #102434;
-    border: 2px solid #3f6674;
-    border-radius: 14px;
-    color: #f3fcff;
-    font-size: 15px;
-    font-weight: 700;
-    padding: 12px 22px;
-}
-
-#resetButton:hover {
-    background-color: #163244;
-}
-
-/* --- floresta / jardim --- */
-
-#forestMessage {
-    color: #d9fcff;
-    font-size: 13px;
-}
-
-#forestGrid {
-    background-color: #10212e;
-    border-radius: 14px;
-    padding: 10px;
-}
-
-/* Cada árvore fica dentro de um "canteiro" pequeno, não solta na tela */
-#treeSlot {
-    background-color: #0c1c28;
-    border: 1px solid #1c3644;
-    border-radius: 12px;
-}
-
-#treeSlot:hover {
-    border-color: #00F5FF;
-    background-color: #0f2330;
-}
-
-#treeIcon {
-    background-color: transparent;
-}
-
-/* --- painel de configurações (sons + pomodoro) --- */
-
-#focusSettingsPanel {
-    background-color: transparent;
-}
-
-#settingsBox {
-    background-color: #0c1a26;
-    border-radius: 18px;
-}
-
-#soundCaption {
-    color: #8fd8df;
-    font-size: 12px;
-    font-weight: 700;
-}
-
-#soundValue {
-    color: #d9fcff;
-    font-size: 12px;
-}
-
-#pomodoroCheckbox {
-    color: #d8fbff;
-    font-size: 14px;
-    font-weight: 700;
-}
-
-#pomodoroFieldCaption {
-    color: #78bfc5;
+#focusPage #controlCaption {
+    color: #8B95A7;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
+    background: transparent;
 }
 
-#pomodoroSpin {
-    background-color: #102434;
-    border: 2px solid #1fd6df;
-    border-radius: 8px;
-    color: #efffff;
+#focusPage #controlCaption:disabled {
+    color: #4C5568;
+}
+
+#focusPage #confirmQuestion {
+    color: #E5EAF2;
     font-size: 14px;
-    font-weight: 700;
-    padding: 4px;
+    font-weight: 600;
+    background: transparent;
 }
 
-#pomodoroSpin:disabled {
-    border-color: #234450;
-    color: #6f939a;
-}
-
-#startSessionButton {
-    background-color: #0ec7cf;
-    border: 2px solid #b7fbff;
-    border-radius: 12px;
-    color: #031116;
-    font-size: 14px;
-    font-weight: 700;
-    padding: 10px;
-}
-
-#startSessionButton:hover {
-    background-color: #09aab1;
-}
-
-#startSessionButton:disabled {
-    background-color: #163244;
-    border-color: #234450;
-    color: #6f939a;
-}
-
-#phaseLabel {
-    color: #ffd166;
+#confirmDiscard {
+    background-color: rgba(229, 115, 107, 0.16);
+    border: 1px solid rgba(229, 115, 107, 0.55);
+    border-radius: 14px;
+    color: #FFB4AE;
     font-size: 13px;
+    font-weight: 600;
+    padding: 8px 18px;
+}
+#confirmDiscard:hover { background-color: rgba(229, 115, 107, 0.28); }
+
+#confirmKeep {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    color: #E5EAF2;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 18px;
+}
+#confirmKeep:hover { background-color: rgba(255, 255, 255, 0.12); }
+
+/* --- popover de configurações --- */
+
+#settingsPopover {
+    background-color: transparent;
+    border: none;
+}
+
+#settingsBody {
+    background-color: #0E1D2A;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 16px;
+}
+
+#focusPage #settingsTitle {
+    color: #E5EAF2;
+    font-size: 14px;
     font-weight: 700;
+    background: transparent;
+}
+
+#focusPage #settingsLabel {
+    color: #C9D2E0;
+    font-size: 13px;
+    background: transparent;
+}
+
+#focusPage #settingsHint {
+    color: #E8B14F;
+    font-size: 11px;
+    background: transparent;
+}
+
+#settingsDivider {
+    background-color: rgba(255, 255, 255, 0.08);
+    border: none;
+}
+
+#stepperButton {
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 11px;
+    color: #E5EAF2;
+    font-size: 16px;
+    font-weight: 600;
+    min-width: 28px;
+    max-width: 28px;
+    min-height: 28px;
+    max-height: 28px;
+}
+#stepperButton:hover { background-color: rgba(91, 141, 239, 0.30); }
+#stepperButton:disabled { color: #4C5568; background-color: rgba(255, 255, 255, 0.02); }
+
+#stepperValue {
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+    color: #E5EAF2;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 5px 4px;
+}
+#stepperValue:focus { border-color: #5B8DEF; }
+#stepperValue:disabled { color: #4C5568; }
+
+#presetChip {
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px;
+    color: #C9D2E0;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 0;
+}
+#presetChip:hover { background-color: rgba(255, 255, 255, 0.10); }
+#presetChip[selected="true"] {
+    background-color: rgba(91, 141, 239, 0.28);
+    border-color: #5B8DEF;
+    color: #FFFFFF;
+}
+#presetChip:disabled { color: #4C5568; }
+
+/* --- ecossistema --- */
+
+#focusPage #treeStageName {
+    color: #E5EAF2;
+    font-size: 17px;
+    font-weight: 700;
+    background: transparent;
+}
+
+#focusPage #treeStageCaption {
+    color: #8B95A7;
+    font-size: 11px;
+    background: transparent;
+}
+
+#stageChip {
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+}
+#stageChip[stageState="done"] {
+    background-color: rgba(57, 198, 180, 0.10);
+    border-color: rgba(57, 198, 180, 0.35);
+}
+#stageChip[stageState="current"] {
+    background-color: rgba(57, 198, 180, 0.18);
+    border: 1px solid #39C6B4;
+}
+#stageChip[stageState="locked"] {
+    border-style: dashed;
+}
+
+#focusPage #stageChipImage {
+    background: transparent;
+}
+
+#focusPage #stageArrow {
+    color: #4C5568;
+    font-size: 16px;
+    background: transparent;
+}
+
+#focusPage #milestoneCard {
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    color: #C9D2E0;
+    font-size: 11px;
+    padding: 9px 11px;
+}
+
+QToolTip {
+    background-color: #0E1D2A;
+    color: #E5EAF2;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 5px 8px;
 }

@@ -16,17 +16,21 @@ from frontend.pyqt_ui.pages.dashboard_page import DashboardPage
 from frontend.pyqt_ui.pages.tasks_page import TasksPage
 from frontend.pyqt_ui.pages.notes_page import NotesPage
 from frontend.pyqt_ui.pages.focus_page import FocusPage
+from frontend.pyqt_ui.styles.fonts import load_app_fonts
 
 
-
+# Páginas ainda sem implementação (a Focus agora é real e é registrada abaixo).
 PLACEHOLDER_PAGES = [
-    ("focus", "Focus"),
     ("settings", "Configurações"),
 ]
 
 def _configure_app_style(app: QApplication) -> None:
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
+    # Inter / IBM Plex Mono (assets/fonts). Se faltarem, a tela Focus cai para
+    # Segoe UI / Consolas sem erro. Só a Focus usa essas fontes por enquanto.
+    if not load_app_fonts():
+        logging.getLogger(__name__).warning("Fontes de assets/fonts não encontradas; usando as do sistema.")
 
 
 
@@ -46,7 +50,11 @@ def _register_pages(window: MainWindow) -> None:
     window.register_page("dashboard", "Dashboard", DashboardPage())
     window.register_page("tasks", "Tasks", TasksPage())
     window.register_page("notes", "Notes", NotesPage())
-    window.register_page("focus", "Focus Time", FocusPage())
+    window.register_page(
+        "focus",
+        "Focus Time",
+        FocusPage(app_state=window.app_state, settings_store=window.settings_store),
+    )
 
 def main() -> int:
     app = QApplication(sys.argv)
@@ -55,7 +63,7 @@ def main() -> int:
     settings_store = SettingsStore()
     settings = settings_store.load()
 
-    app_state = AppState(theme=settings.theme)
+    app_state = AppState(theme=settings.theme, sound_enabled=settings.sound_enabled)
 
     controllers = _build_controllers()
 
@@ -70,10 +78,6 @@ def main() -> int:
     window.show()
 
     return app.exec()
-
-
-if __name__ == "__main__":
-    sys.exit(main())
 
 
 if __name__ == "__main__":

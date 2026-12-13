@@ -11,3 +11,5 @@ class AppState:
     theme: str = "dark"
     notifications_enabled: bool = True
     data_cache: dict[str, Any] = field(default_factory=dict)
+    # Ao FINAL para não mudar a ordem posicional dos campos existentes.
+    sound_enabled: bool = True
