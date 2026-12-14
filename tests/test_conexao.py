@@ -76,6 +76,19 @@ class ConectarTests(TempDatabaseTestCase):
         finally:
             conn.close()
 
+    def test_foreign_keys_habilitadas_em_toda_conexao(self):
+        conn = conectar()
+        try:
+            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+            conn.executescript(
+                "CREATE TABLE parent (id INTEGER PRIMARY KEY);"
+                "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));"
+            )
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("INSERT INTO child (parent_id) VALUES (42)")
+        finally:
+            conn.close()
+
 
 class TransacaoTests(TempDatabaseTestCase):
     def setUp(self):
@@ -88,7 +101,11 @@ class TransacaoTests(TempDatabaseTestCase):
             conn.close()
 
     def _contar(self) -> int:
-        return sqlite3.connect(self.db_path).execute("SELECT COUNT(*) FROM t").fetchone()[0]
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute("SELECT COUNT(*) FROM t").fetchone()[0]
+        finally:
+            conn.close()
 
     def test_commit_ao_sair_do_bloco(self):
         with transacao() as conn:

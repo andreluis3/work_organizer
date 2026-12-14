@@ -28,7 +28,7 @@ from backend.database.conexao import esta_empacotado, get_db_path
 logger = logging.getLogger(__name__)
 
 # Versão do esquema (PRAGMA user_version). Sobe a cada etapa com migração.
-SCHEMA_VERSION_ALVO = 0
+SCHEMA_VERSION_ALVO = 1
 
 ENV_PERMITIR_BANCO_NOVO = "WORK_ORGANIZER_ALLOW_NEW_DB"
 
@@ -53,13 +53,61 @@ def ler_versao_schema(db_path: Path) -> int:
         conn.close()
 
 
+def _migracao_v1(conn: sqlite3.Connection) -> None:
+    """Registra e completa o schema legado sem remover ou recriar tabelas."""
+    from backend.database import tasks_db, xp_repository
+    from backend.database.tabelas import garantir_tabelas_base
+
+    garantir_tabelas_base(conn)
+    tasks_db.garantir_schema(conn)
+    xp_repository.ensure_schema(conn)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(notes)")}
+    if "pinned" not in columns:
+        conn.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER DEFAULT 0")
+
+
+MIGRACOES = {1: _migracao_v1}
+
+
+def _aplicar_migracoes(caminho: Path) -> int:
+    conn = sqlite3.connect(caminho, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("BEGIN IMMEDIATE")
+        versao = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if versao > SCHEMA_VERSION_ALVO:
+            logger.warning("Banco com esquema v%s, mais novo que o esperado (v%s).", versao, SCHEMA_VERSION_ALVO)
+            conn.execute("COMMIT")
+            return versao
+        while versao < SCHEMA_VERSION_ALVO:
+            proxima = versao + 1
+            migracao = MIGRACOES.get(proxima)
+            if migracao is None:
+                raise RuntimeError(f"Migração de banco v{proxima} não está registrada.")
+            migracao(conn)
+            conn.execute(f"PRAGMA user_version = {proxima}")
+            versao = proxima
+        conn.execute("COMMIT")
+        return versao
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
 def _ja_existe_backup_do_dia(db_path: Path) -> bool:
     pasta = pasta_backups(db_path)
     if not pasta.exists():
         return False
     prefixo = f"{db_path.stem}_{datetime.now().strftime('%Y%m%d')}_"
     return any(
-        item.is_file() and item.suffix == ".db" and item.name.startswith(prefixo)
+        item.is_file()
+        and item.suffix == ".db"
+        and item.name.startswith(prefixo)
+        and "_diario" in item.stem
         for item in pasta.iterdir()
     )
 
@@ -112,13 +160,11 @@ def preparar_banco() -> ResultadoBootstrap:
     else:
         caminho.parent.mkdir(parents=True, exist_ok=True)
 
-    from backend.database.tabelas import criar_tabelas
-
-    criar_tabelas()
+    versao = _aplicar_migracoes(caminho)
 
     return ResultadoBootstrap(
         caminho_banco=caminho,
         banco_novo=not existia,
-        versao_schema=ler_versao_schema(caminho),
+        versao_schema=versao,
         backup=backup,
     )

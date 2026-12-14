@@ -441,16 +441,18 @@ def test_migration_runs_once_and_is_repeatable(db_path):
         conn.close()
 
 
-def test_xp_baseline_waits_for_tasks_migration(db_path):
+def test_xp_initialization_uses_central_migration(db_path):
     """Se o XP for preparado antes do tasks_db migrar, o baseline não se perde."""
     _build_legacy_db(db_path)
-    XPService().ensure_ready()  # tasks ainda sem xp_uid
+    XPService().ensure_ready()
     conn = conectar()
     try:
-        assert xp_repository.is_ready(conn) is False
+        assert xp_repository.is_ready(conn) is True
+        assert conn.execute("SELECT COUNT(*) FROM tasks WHERE xp_uid IS NULL").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM xp_events WHERE xp = 0").fetchone()[0] == 5
     finally:
         conn.close()
-    svc = TaskService(xp_service=XPService())  # agora migra e conclui o baseline
+    svc = TaskService(xp_service=XPService())
     svc.set_completed(1, False)
     svc.set_completed(1, True)
     assert total_xp() == 0

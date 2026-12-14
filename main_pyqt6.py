@@ -17,6 +17,7 @@ from frontend.pyqt_ui.pages.tasks_page import TasksPage
 from frontend.pyqt_ui.pages.notes_page import NotesPage
 from frontend.pyqt_ui.pages.focus_page import FocusPage
 from frontend.pyqt_ui.styles.fonts import load_app_fonts
+from backend.database.bootstrap import preparar_banco
 
 
 # Páginas ainda sem implementação (a Focus agora é real e é registrada abaixo).
@@ -57,6 +58,7 @@ def _register_pages(window: MainWindow) -> None:
     )
 
 def main() -> int:
+    preparar_banco()
     app = QApplication(sys.argv)
     _configure_app_style(app)
 

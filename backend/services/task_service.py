@@ -21,7 +21,6 @@ LEGACY_STATUS_MAP = {
 class TaskService:
     def __init__(self, repository=tasks_db, xp_service: XPService | None = None):
         self.repository = repository
-        self.repository.create_tables()
         self.xp_service = xp_service if xp_service is not None else get_xp_service()
         self.xp_service.ensure_ready()
 

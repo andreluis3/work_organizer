@@ -26,12 +26,21 @@ class BancoNovoTests(TempDatabaseTestCase):
         self.assertTrue(resultado.banco_novo)
         self.assertEqual(resultado.caminho_banco, self.db_path)
         self.assertIsNone(resultado.backup)
-        self.assertEqual(resultado.versao_schema, 0)
+        self.assertEqual(resultado.versao_schema, 1)
         self.assertTrue(TABELAS_BASE.issubset(self.table_names(self.db_path)))
 
     def test_banco_novo_nao_gera_pasta_de_backups(self):
         preparar_banco()
         self.assertFalse((self.tmp_dir / "backups").exists())
+
+    def test_schema_novo_preserva_a_fk_de_pomodoro_para_tarefas(self):
+        preparar_banco()
+        conn = sqlite3.connect(self.db_path)
+        try:
+            relacoes = conn.execute("PRAGMA foreign_key_list(pomodoro)").fetchall()
+            self.assertTrue(any(row[2] == "tarefas" and row[3] == "tarefa_id" for row in relacoes))
+        finally:
+            conn.close()
 
 
 class BancoExistenteTests(TempDatabaseTestCase):
@@ -50,11 +59,14 @@ class BancoExistenteTests(TempDatabaseTestCase):
 
         primeiro = preparar_banco()
         segundo = preparar_banco()
+        terceiro = preparar_banco()
 
         self.assertIsNotNone(primeiro.backup)
-        self.assertIn("_diario", primeiro.backup.name)
-        self.assertIsNone(segundo.backup)
-        self.assertEqual(len(list((self.tmp_dir / "backups").glob("*.db"))), 1)
+        self.assertIn("pre_migracao_v0_para_v1", primeiro.backup.name)
+        self.assertIsNotNone(segundo.backup)
+        self.assertIn("_diario", segundo.backup.name)
+        self.assertIsNone(terceiro.backup)
+        self.assertEqual(len(list((self.tmp_dir / "backups").glob("*.db"))), 2)
 
     def test_backup_diario_tem_o_mesmo_conteudo_do_banco(self):
         self.copy_real_db()
@@ -77,6 +89,10 @@ class BancoExistenteTests(TempDatabaseTestCase):
 
     def test_falha_no_backup_diario_nao_impede_o_uso(self):
         self.copy_real_db()
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+        conn.close()
         with mock.patch.object(bootstrap, "criar_backup", side_effect=OSError("disco cheio")):
             resultado = preparar_banco()
         self.assertIsNone(resultado.backup)
@@ -111,6 +127,37 @@ class MigracaoPendenteTests(TempDatabaseTestCase):
                 mock.patch.object(bootstrap, "criar_backup", side_effect=OSError("sem espaço")):
             with self.assertRaises(OSError):
                 preparar_banco()
+
+    def test_falha_na_migracao_faz_rollback_inclusive_da_versao(self):
+        self.copy_real_db()
+
+        def migracao_com_falha(conn):
+            conn.execute("CREATE TABLE migracao_temporaria (id INTEGER)")
+            raise RuntimeError("falha de migração")
+
+        with mock.patch.dict(bootstrap.MIGRACOES, {1: migracao_com_falha}):
+            with self.assertRaisesRegex(RuntimeError, "falha de migração"):
+                preparar_banco()
+
+        self.assertEqual(bootstrap.ler_versao_schema(self.db_path), 0)
+        self.assertNotIn("migracao_temporaria", self.table_names(self.db_path))
+
+    def test_xp_e_preservado_e_nao_duplica_na_reinicializacao(self):
+        self.copy_real_db()
+        conn = sqlite3.connect(self.db_path)
+        antes_eventos = conn.execute("SELECT COUNT(*) FROM xp_events").fetchone()[0]
+        antes_perfil = conn.execute("SELECT total_xp, level FROM xp_profile WHERE id = 1").fetchone()
+        antes_meta = conn.execute("SELECT COUNT(*) FROM xp_meta").fetchone()[0]
+        conn.close()
+
+        preparar_banco()
+        preparar_banco()
+
+        conn = sqlite3.connect(self.db_path)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM xp_events").fetchone()[0], antes_eventos)
+        self.assertEqual(conn.execute("SELECT total_xp, level FROM xp_profile WHERE id = 1").fetchone(), antes_perfil)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM xp_meta").fetchone()[0], antes_meta)
+        conn.close()
 
 
 class ExecutavelEmpacotadoTests(TempDatabaseTestCase):

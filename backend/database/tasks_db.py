@@ -99,8 +99,8 @@ def _ensure_task_schema(cursor):
     cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_xp_uid ON tasks (xp_uid)")
 
 
-def create_tables():
-    conn = _get_conn()
+def garantir_schema(conn):
+    """Garante schema de tasks dentro da transação central de migração."""
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -146,8 +146,13 @@ def create_tables():
         )
     """)
 
-    conn.commit()
-    conn.close()
+
+
+def create_tables():
+    """API compatível que encaminha a preparação ao bootstrap central."""
+    from backend.database.bootstrap import preparar_banco
+
+    return preparar_banco()
 
 
 def create_task(title, type="task", prioridade=1):

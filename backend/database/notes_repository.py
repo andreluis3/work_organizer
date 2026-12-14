@@ -1,9 +1,7 @@
-"""
-Repositório de Notes. SQL puro: CRUD, busca por título, pin.
+"""Repositório de Notes. SQL puro: CRUD, busca por título e pin.
 
-A coluna `pinned` não existe no schema legado — este repositório garante
-sua existência via ALTER TABLE idempotente na primeira instância, mesmo
-padrão do _ensure_task_schema em tasks_db.py.
+O schema é preparado pelo bootstrap central antes de os repositories serem
+construídos.
 """
 
 from __future__ import annotations
@@ -17,25 +15,10 @@ DATETIME_FMT = "%Y-%m-%d %H:%M:%S"
 
 
 class NotesRepository:
-    def __init__(self) -> None:
-        self._ensure_schema()
-
     def _connect(self) -> sqlite3.Connection:
         conn = conectar()
         conn.row_factory = sqlite3.Row
         return conn
-
-    def _ensure_schema(self) -> None:
-        conn = self._connect()
-        try:
-            cursor = conn.cursor()
-            cursor.execute("PRAGMA table_info(notes)")
-            columns = {row["name"] for row in cursor.fetchall()}
-            if "pinned" not in columns:
-                cursor.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER DEFAULT 0")
-            conn.commit()
-        finally:
-            conn.close()
 
     def title_exists(self, title: str, ignore_id: int | None = None) -> bool:
         conn = self._connect()

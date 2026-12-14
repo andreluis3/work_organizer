@@ -12,7 +12,8 @@ existentes. Ela:
     de cursos já assistidas), para que reabrir/reconcluir esses itens não
     pague XP retroativo por engano.
 
-Não depende de bootstrap.py nem de backup.py.
+`ensure_schema` é chamada pela migração central do bootstrap. `ensure_ready`
+mantém compatibilidade com consumidores que solicitam inicialização sob demanda.
 """
 
 from __future__ import annotations
@@ -82,8 +83,9 @@ def ensure_ready() -> None:
     finally:
         conn.close()
 
-    with transacao() as tx:
-        ensure_schema(tx)
+    from backend.database.bootstrap import preparar_banco
+
+    preparar_banco()
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
