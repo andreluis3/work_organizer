@@ -19,9 +19,19 @@ from typing import Callable
 
 from backend.database import xp_repository
 from backend.database.xp_repository import (
+    ACTIVITY_ACHIEVEMENT,
+    ACTIVITY_COURSE_COMPLETED,
     ACTIVITY_COURSE_LESSON,
     ACTIVITY_POMODORO_FOCUS,
     ACTIVITY_TASK_COMPLETED,
+)
+from backend.services.xp_catalog import (
+    ACHIEVEMENTS,
+    CATEGORY_COURSES,
+    CATEGORY_FOCUS,
+    CATEGORY_TASKS,
+    Achievement,
+    patente_for_level,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,6 +103,16 @@ class XPGrantResult:
     level_before: int
     level_after: int
     title: str | None = None
+    achievements: tuple[Achievement, ...] = ()
+    # xp_gained é só o XP da atividade; o bônus das conquistas vem em reward_xp.
+
+    @property
+    def reward_xp(self) -> int:
+        return sum(item.xp for item in self.achievements)
+
+    @property
+    def patente(self) -> str:
+        return patente_for_level(self.level_after)
 
     @property
     def leveled_up(self) -> bool:
@@ -115,6 +135,17 @@ class XPService:
 
     def ensure_ready(self) -> None:
         self._repo.ensure_ready()
+        if not self._repo.achievements_active():
+            self._activate_achievements()
+
+    def _activate_achievements(self) -> None:
+        """Reconhecimento retroativo: desbloqueia sem pagar XP, uma única vez."""
+        with self._repo.transaction() as conn:
+            if self._repo.achievements_active(conn):
+                return
+            self._repo.backfill_completed_courses(conn)
+            self._unlock(conn, reward=False)
+            self._repo.mark_achievements_active(conn)
 
     # ---- listeners (UI se inscreve; chamados após o commit) ----
 
@@ -197,6 +228,7 @@ class XPService:
         task_id: int | None,
         title: str | None,
         completed_lessons: int,
+        total_lessons: int | None = None,
     ) -> XPGrantResult | None:
         """Concede XP pelas aulas 1..completed_lessons que ainda não pontuaram.
 
@@ -218,11 +250,20 @@ class XPService:
             )
             if event_id is not None:
                 new_events += 1
-        if new_events == 0:
+        completed_course = False
+        if total_lessons and completed_lessons >= total_lessons:
+            completed_course = self._repo.insert_event(
+                conn, ACTIVITY_COURSE_COMPLETED, xp_uid, 0, task_id, title
+            ) is not None
+        if new_events == 0 and not completed_course:
             return None
         return self._apply_to_profile(
             conn, ACTIVITY_COURSE_LESSON, new_events * XP_COURSE_LESSON, new_events, title
         )
+
+    def sync_achievements(self, conn: sqlite3.Connection) -> XPGrantResult | None:
+        """Para atividades sem XP próprio (ex.: foco parcial, que soma horas)."""
+        return self._apply_to_profile(conn, ACTIVITY_ACHIEVEMENT, 0, 0, None)
 
     # ---- internos ----
 
@@ -251,9 +292,12 @@ class XPService:
         xp_total: int,
         events: int,
         title: str | None,
-    ) -> XPGrantResult:
+    ) -> XPGrantResult | None:
+        unlocked = self._unlock(conn, reward=True)
+        if not events and not unlocked:
+            return None
         before = self._repo.get_total_xp(conn)
-        after = before + xp_total
+        after = before + xp_total + sum(item.xp for item in unlocked)
         level_before = level_progress(before).level
         level_after = level_progress(after).level
         self._repo.set_profile(conn, after, level_after)
@@ -265,7 +309,30 @@ class XPService:
             level_before=level_before,
             level_after=level_after,
             title=title,
+            achievements=unlocked,
         )
+
+    def _unlock(self, conn: sqlite3.Connection, reward: bool) -> tuple[Achievement, ...]:
+        # Antes do reconhecimento inicial nada paga: evita XP retroativo.
+        if reward and not self._repo.achievements_active(conn):
+            return ()
+        metrics = self._repo.fetch_metrics(conn)
+        current = {
+            CATEGORY_TASKS: metrics["tasks"],
+            CATEGORY_FOCUS: metrics["focus_minutes"] / 60,
+            CATEGORY_COURSES: metrics["courses"],
+        }
+        unlocked = []
+        for item in ACHIEVEMENTS:
+            if current[item.category] < item.target:
+                continue
+            event_id = self._repo.insert_event(
+                conn, ACTIVITY_ACHIEVEMENT, item.id,
+                item.xp if reward else 0, None, item.name,
+            )
+            if event_id is not None:
+                unlocked.append(item)
+        return tuple(unlocked)
 
 
 # Instância compartilhada (os listeners precisam ser os mesmos em todo o app).
