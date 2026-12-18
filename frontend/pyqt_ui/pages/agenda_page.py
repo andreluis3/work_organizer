@@ -1,9 +1,8 @@
 """
 Página de Agenda: aba de calendário mensal + aba de planner semanal.
 
-Migração do antigo frontend/telas/agenda.py (CustomTkinter). Mantém o
-mesmo padrão do original: instancia AgendaManager diretamente (não existe
-AgendaController hoje), pois os eventos vivem em memória, sem SQLite.
+Migração do antigo frontend/telas/agenda.py (CustomTkinter). Não existe
+AgendaController: a página usa o AgendaManager, agora ligado ao SQLite.
 """
 
 from __future__ import annotations
@@ -24,7 +23,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.agenda_manager import AgendaManager, Event
+from backend.services.agenda_service import build_agenda_manager
+from core.agenda_manager import Event
 from frontend.pyqt_ui.dialogs.event_dialog import EventDialog
 from frontend.pyqt_ui.pages.base_page import BasePage
 from frontend.pyqt_ui.widgets.calendar_day_cell import CalendarDayCell
@@ -48,7 +48,7 @@ class AgendaPage(BasePage):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
 
-        self.agenda_manager = AgendaManager()
+        self.agenda_manager = build_agenda_manager()  # eventos gravados no SQLite
         self.today = datetime.now().date()
         self.month_cursor = self.today.replace(day=1)
         self.week_cursor = self.today

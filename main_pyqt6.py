@@ -16,6 +16,7 @@ from frontend.pyqt_ui.pages.dashboard_page import DashboardPage
 from frontend.pyqt_ui.pages.tasks_page import TasksPage
 from frontend.pyqt_ui.pages.notes_page import NotesPage
 from frontend.pyqt_ui.pages.focus_page import FocusPage
+from frontend.pyqt_ui.pages.evolution_page import EvolutionPage
 from frontend.pyqt_ui.styles.fonts import load_app_fonts
 from backend.database.bootstrap import preparar_banco
 
@@ -48,9 +49,12 @@ def _register_pages(window: MainWindow) -> None:
         window.register_page(key, label, page)
 
     window.register_page("agenda", "Agenda", AgendaPage())
-    window.register_page("dashboard", "Dashboard", DashboardPage())
+    dashboard = DashboardPage()
+    window.register_page("dashboard", "Dashboard", dashboard)
     window.register_page("tasks", "Tasks", TasksPage())
     window.register_page("notes", "Notes", NotesPage())
+    window.register_page("evolution", "XP & Evolução", EvolutionPage())
+    dashboard.evolution_requested.connect(lambda: window.show_page("evolution"))
     window.register_page(
         "focus",
         "Focus Time",

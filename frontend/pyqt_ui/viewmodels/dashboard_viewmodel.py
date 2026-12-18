@@ -4,8 +4,8 @@ ViewModel do Dashboard.
 
 Ponte entre DashboardController (dados crus) e os widgets Qt (dados prontos
 para exibir). Responsabilidade única: transformar o DashboardSnapshot em
-DTOs de apresentação, um por seção da tela — sem SQL, sem regra de negócio,
-sem widgets. Se uma pergunta for "qual é o fato?", a resposta mora no
+DTOs de apresentação, um por seção da tela, sem SQL, sem regra de negócio
+e sem widgets. Se a pergunta for "qual é o fato?", a resposta mora no
 DashboardService. Se for "como eu escrevo esse fato na tela?", mora aqui.
 
 Os DTOs só têm tipos simples (str, int, float, tuple): dá para serializá-los
@@ -21,15 +21,16 @@ from PyQt6.QtCore import QObject, pyqtSignal
 
 from backend.controllers.dashboard_controller import DashboardController
 from backend.services.dashboard_service import DashboardSnapshot
+from backend.services.xp_service import XP_COURSE_LESSON
 from frontend.pyqt_ui.viewmodels.xp_notifier import describe_activity
 
-FOREST_PREVIEW_SIZE = 8
-"""Quantas árvores o Dashboard mostra. Regra de apresentação, não de domínio —
-outras telas podem usar um número diferente sem o backend saber disso."""
+WEEKDAYS = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+WEEK_DAYS = 7
+STATUS_TEXT = {"pendente": "Pendente", "pausada": "Pausada", "concluida": "Concluída"}
 
 
 # ----------------------------------------------------------------------
-# DTOs de apresentação — um por widget, imutáveis
+# DTOs de apresentação, um por widget, imutáveis
 # ----------------------------------------------------------------------
 
 
@@ -42,57 +43,87 @@ class XpActivityViewData:
 
 @dataclass(frozen=True, slots=True)
 class HeaderViewData:
-    welcome_text: str
-    level_number_text: str  # "4" (vai dentro do selo de nível)
-    level_title_text: str  # "Nível 4 · Flow Architect"
-    xp_value_text: str  # "65 / 100 XP"
-    xp_total_text: str  # "1.250 XP no total"
-    xp_progress: float  # 0.0–1.0, pronto pra barra
-    xp_caption: str  # "Faltam 35 XP para o nível 5"
-    streak_value_text: str
-    streak_hint_text: str
-    recent_xp: tuple[XpActivityViewData, ...] = ()
+    patente_text: str  # "Shogun"
+    level_badge_text: str  # "Nv 20"
+    ring_progress: float  # 0.0 a 1.0
+    percent_value: int  # 58
+    remaining_text: str  # "faltam 440 XP para"
+    next_patente_text: str  # "Sargento" ("" no nível máximo)
+    streak_text: str  # "3 dias seguidos" ("" sem sequência)
+    xp_today_text: str  # "+90"
+    xp_week_text: str  # "+430"
+    xp_total_text: str  # "11.060"
 
 
 @dataclass(frozen=True, slots=True)
-class HeroViewData:
-    dynamic_message: str
-    last_session_value: str
-    last_session_subtitle: str
-    last_task_value: str
-    last_task_subtitle: str
-    course_value: str
-    course_subtitle: str
+class TreeViewData:
+    ratio: float  # 0.0 a 1.0: tamanho relativo ao melhor dia da janela
+    has_focus: bool
+    tip: str  # "Seg 14/12 · 2h 15m"
 
 
 @dataclass(frozen=True, slots=True)
-class GoalViewData:
-    goal_label: str  # "3/5 sessões"
-    goal_percent_text: str  # "60%"
-    goal_progress: float  # 0.0–1.0
-    goal_hint: str
-    is_completed: bool  # widget decide a cor via QSS state, não o ViewModel
+class BarViewData:
+    label: str  # "Seg" ou "Hoje"
+    ratio: float
+    is_today: bool
+    tip: str
 
 
 @dataclass(frozen=True, slots=True)
-class ForestViewData:
-    trees: list[str]  # já cortado nas últimas N árvores
-    message: str
-    total_focus_text: str  # "1h 30m"
-    total_focus_subtitle: str
-    productivity_text: str  # "72%"
-    productivity_subtitle: str
+class FocusViewData:
+    summary: str  # "6h 55m na semana · hoje 3 de 5 sessões"
+    caption: str
+    trees: tuple[TreeViewData, ...]
+    minutes_bars: tuple[BarViewData, ...]
+    sessions_bars: tuple[BarViewData, ...]
+    empty_text: str  # mostrado quando não há nenhum foco na janela
+    has_focus: bool
 
 
 @dataclass(frozen=True, slots=True)
-class ChartsViewData:
-    week_labels: list[str]
-    week_minutes: list[int]
-    week_sessions: list[int]
-    week_minutes_text: list[str]  # "45 min", "1h 20m" — para rótulos e tooltips
-    week_sessions_text: list[str]  # "1 sessão", "3 sessões"
-    minutes_summary: str  # "3h 20m na semana"
-    sessions_summary: str  # "12 sessões na semana"
+class TaskRowViewData:
+    title: str
+    state: str  # pendente | pausada | concluida (o QSS pinta a bolinha)
+    status_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class EventRowViewData:
+    title: str
+    when_text: str  # "hoje 14:00"
+
+
+@dataclass(frozen=True, slots=True)
+class TodayViewData:
+    tasks_caption: str
+    tasks: tuple[TaskRowViewData, ...]
+    tasks_empty_text: str
+    events: tuple[EventRowViewData, ...]
+    events_empty_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class CourseViewData:
+    has_course: bool
+    name: str
+    detail: str
+    progress: float
+    footer: str
+
+
+@dataclass(frozen=True, slots=True)
+class AchievementRowViewData:
+    name: str
+    rarity: str
+    progress_text: str  # "38 de 50 h"
+    progress: float
+
+
+@dataclass(frozen=True, slots=True)
+class AchievementsViewData:
+    items: tuple[AchievementRowViewData, ...]
+    empty_text: str
 
 
 # ----------------------------------------------------------------------
@@ -101,11 +132,7 @@ class ChartsViewData:
 
 
 class DashboardViewModel(QObject):
-    """
-    Emite `updated` sempre que um novo snapshot é processado. A DashboardPage
-    escuta esse sinal e repassa `self.header`, `self.hero` etc. para os
-    widgets correspondentes.
-    """
+    """Emite `updated` a cada novo snapshot; a DashboardPage repassa os DTOs."""
 
     updated = pyqtSignal()
 
@@ -114,129 +141,187 @@ class DashboardViewModel(QObject):
         self.controller = controller or DashboardController()
 
         self.header: HeaderViewData | None = None
-        self.hero: HeroViewData | None = None
-        self.goal: GoalViewData | None = None
-        self.forest: ForestViewData | None = None
-        self.charts: ChartsViewData | None = None
-
-    # ------------------------------------------------------------------
-    # API pública
-    # ------------------------------------------------------------------
+        self.focus: FocusViewData | None = None
+        self.today: TodayViewData | None = None
+        self.course: CourseViewData | None = None
+        self.achievements: AchievementsViewData | None = None
+        self.activity: tuple[XpActivityViewData, ...] = ()
 
     def refresh(self) -> None:
         snapshot = self.controller.get_snapshot()
 
         self.header = self._build_header(snapshot)
-        self.hero = self._build_hero(snapshot)
-        self.goal = self._build_goal(snapshot)
-        self.forest = self._build_forest(snapshot)
-        self.charts = self._build_charts(snapshot)
+        self.focus = self._build_focus(snapshot)
+        self.today = self._build_today(snapshot)
+        self.course = self._build_course(snapshot)
+        self.achievements = self._build_achievements(snapshot)
+        self.activity = tuple(self._build_activity(item) for item in snapshot.recent_xp)
 
         self.updated.emit()
 
     # ------------------------------------------------------------------
-    # Builders — um por seção/widget
+    # Builders
     # ------------------------------------------------------------------
 
     def _build_header(self, snapshot: DashboardSnapshot) -> HeaderViewData:
         remaining = max(0, snapshot.xp_goal - snapshot.xp)
+        next_patente = snapshot.next_patente or ""
         return HeaderViewData(
-            welcome_text=f"Bem-vindo de volta, {snapshot.user_name}",
-            level_number_text=str(snapshot.level),
-            level_title_text=f"Nível {snapshot.level} · {snapshot.level_title}",
-            xp_value_text=f"{snapshot.xp} / {snapshot.xp_goal} XP",
-            xp_total_text=f"{self._format_thousands(snapshot.xp_total)} XP no total",
-            xp_progress=snapshot.xp_progress,
-            xp_caption=f"Faltam {remaining} XP para o nível {snapshot.level + 1}",
-            streak_value_text=self._streak_value_text(snapshot.streak),
-            streak_hint_text=self._streak_hint_text(snapshot.streak),
-            recent_xp=tuple(self._build_activity(item) for item in snapshot.recent_xp),
+            patente_text=snapshot.patente or snapshot.level_title,
+            level_badge_text=f"Nv {snapshot.level}",
+            ring_progress=snapshot.xp_progress,
+            percent_value=int(round(snapshot.xp_progress * 100)),
+            remaining_text=f"faltam {remaining} XP para" if next_patente else "título máximo alcançado",
+            next_patente_text=next_patente,
+            streak_text=self._streak_text(snapshot.streak),
+            xp_today_text=f"+{self._format_thousands(snapshot.xp_today)}",
+            xp_week_text=f"+{self._format_thousands(snapshot.xp_week)}",
+            xp_total_text=self._format_thousands(snapshot.xp_total),
         )
 
-    def _build_hero(self, snapshot: DashboardSnapshot) -> HeroViewData:
-        last_session_value = (
-            f"{snapshot.last_session_duration_min} min"
-            if snapshot.last_session_duration_min is not None
-            else "--"
-        )
-        last_session_subtitle = (
-            f"{snapshot.last_session_task_name or 'Sessão de foco'} · "
-            f"{snapshot.last_session_time or '--:--'}"
-            if snapshot.last_session_duration_min is not None
-            else "Sem registro recente"
-        )
+    def _build_focus(self, snapshot: DashboardSnapshot) -> FocusViewData:
+        days = snapshot.daily_focus
+        week = days[-WEEK_DAYS:]
+        peak_minutes = max((item["minutes"] for item in days), default=0)
+        week_peak_minutes = max((item["minutes"] for item in week), default=0)
+        week_peak_sessions = max((item["sessions"] for item in week), default=0)
 
-        last_task_value = snapshot.last_task_name or "Nenhuma task recente"
-        last_task_subtitle = (
-            f"{snapshot.last_task_progress_label} · {snapshot.last_task_status_label}"
-            if snapshot.last_task_name
-            else "Sem progresso recente"
+        trees = tuple(
+            TreeViewData(
+                ratio=item["minutes"] / peak_minutes if peak_minutes else 0.0,
+                has_focus=item["minutes"] > 0,
+                tip=f"{self._day_name(item)} · "
+                + (self._format_minutes(item["minutes"]) if item["minutes"] else "sem foco"),
+            )
+            for item in days
         )
-
-        course_value = snapshot.current_course_name or "Nenhum curso em andamento"
-        course_subtitle = (
-            f"{snapshot.current_course_lesson} · {snapshot.current_course_progress_label}"
-            if snapshot.current_course_name
-            else "Adicione um curso para acompanhar."
+        minutes_bars = tuple(
+            BarViewData(
+                label=self._bar_label(item),
+                ratio=item["minutes"] / week_peak_minutes if week_peak_minutes else 0.0,
+                is_today=item["date"] == date.today().isoformat(),
+                tip=f"{self._day_name(item)} · {self._format_minutes(item['minutes'])}"
+                f" · {self._format_sessions(item['sessions'])}",
+            )
+            for item in week
         )
-
-        return HeroViewData(
-            dynamic_message=self.controller.get_dynamic_message(snapshot),
-            last_session_value=last_session_value,
-            last_session_subtitle=last_session_subtitle,
-            last_task_value=last_task_value,
-            last_task_subtitle=last_task_subtitle,
-            course_value=course_value,
-            course_subtitle=course_subtitle,
+        sessions_bars = tuple(
+            BarViewData(
+                label=bar.label,
+                ratio=item["sessions"] / week_peak_sessions if week_peak_sessions else 0.0,
+                is_today=bar.is_today,
+                tip=f"{self._day_name(item)} · {self._format_sessions(item['sessions'])}",
+            )
+            for bar, item in zip(minutes_bars, week)
         )
-
-    def _build_goal(self, snapshot: DashboardSnapshot) -> GoalViewData:
-        percent = int(snapshot.goal_progress * 100)
-        return GoalViewData(
-            goal_label=f"{snapshot.goal_current}/{snapshot.goal_target} sessões",
-            goal_percent_text=f"{percent}%",
-            goal_progress=snapshot.goal_progress,
-            goal_hint=self._goal_hint_text(snapshot.goal_current, snapshot.goal_target),
-            is_completed=percent >= 100,
-        )
-
-    def _build_forest(self, snapshot: DashboardSnapshot) -> ForestViewData:
-        trees = snapshot.forest.trees[-FOREST_PREVIEW_SIZE:]
-        return ForestViewData(
+        week_total = sum(item["minutes"] for item in week)
+        return FocusViewData(
+            summary=(
+                f"{self._format_minutes(week_total)} na semana · "
+                f"hoje {snapshot.goal_current} de {snapshot.goal_target} sessões"
+            ),
+            caption=f"Últimos {len(days)} dias · quanto mais foco, maior a árvore",
             trees=trees,
-            message=snapshot.forest.message,
-            total_focus_text=self._format_minutes(snapshot.total_minutes),
-            total_focus_subtitle=f"{snapshot.today_minutes} min hoje",
-            productivity_text=f"{snapshot.productivity_percent}%",
-            productivity_subtitle="Taxa de conclusão atual",
+            minutes_bars=minutes_bars,
+            sessions_bars=sessions_bars,
+            empty_text="Sem foco registrado ainda. Sua primeira sessão planta a primeira árvore.",
+            has_focus=peak_minutes > 0,
         )
 
-    def _build_charts(self, snapshot: DashboardSnapshot) -> ChartsViewData:
-        minutes = [int(item["minutes"]) for item in snapshot.week_focus]
-        sessions = [int(item["sessions"]) for item in snapshot.week_focus]
-        return ChartsViewData(
-            week_labels=[str(item["label"]) for item in snapshot.week_focus],
-            week_minutes=minutes,
-            week_sessions=sessions,
-            week_minutes_text=[self._format_minutes(value) for value in minutes],
-            week_sessions_text=[self._format_sessions(value) for value in sessions],
-            minutes_summary=f"{self._format_minutes(sum(minutes))} na semana",
-            sessions_summary=f"{self._format_sessions(sum(sessions))} na semana",
+    def _build_today(self, snapshot: DashboardSnapshot) -> TodayViewData:
+        done = snapshot.tasks_done_today
+        caption = "Tarefas"
+        if done:
+            caption += f" · {done} concluída hoje" if done == 1 else f" · {done} concluídas hoje"
+        return TodayViewData(
+            tasks_caption=caption,
+            tasks=tuple(
+                TaskRowViewData(
+                    title=str(item["title"]),
+                    state=str(item["status"]),
+                    status_text=STATUS_TEXT.get(str(item["status"]), "Pendente"),
+                )
+                for item in snapshot.open_tasks
+            ),
+            tasks_empty_text="Nenhuma tarefa aberta. Crie uma na página Tasks.",
+            events=tuple(
+                EventRowViewData(title=str(item["title"]), when_text=self._event_when(item["start"]))
+                for item in snapshot.upcoming_events
+            ),
+            events_empty_text="Nenhum evento próximo. Adicione na página Agenda.",
+        )
+
+    def _build_course(self, snapshot: DashboardSnapshot) -> CourseViewData:
+        if not snapshot.current_course_name:
+            return CourseViewData(False, "Nenhum curso em andamento",
+                                  "Adicione um curso na página Tasks para acompanhar.", 0.0, "")
+        percent = snapshot.current_course_percent or 0
+        return CourseViewData(
+            has_course=True,
+            name=snapshot.current_course_name,
+            detail=f"{snapshot.current_course_lesson} · {snapshot.current_course_progress_label}",
+            progress=percent / 100,
+            footer=f"{percent}% concluído · +{XP_COURSE_LESSON} XP por aula",
+        )
+
+    def _build_achievements(self, snapshot: DashboardSnapshot) -> AchievementsViewData:
+        return AchievementsViewData(
+            items=tuple(
+                AchievementRowViewData(
+                    name=item["name"],
+                    rarity=item["rarity"],
+                    progress_text=self._progress_text(item["current"], item["target"], item["unit"]),
+                    progress=min(1.0, item["current"] / item["target"]),
+                )
+                for item in snapshot.next_achievements
+            ),
+            empty_text="Todas as conquistas já foram desbloqueadas.",
         )
 
     def _build_activity(self, item: dict) -> XpActivityViewData:
         label = describe_activity(item.get("activity_type"))
         when = self._format_when(item.get("created_at"))
-        meta = f"{label} · {when}" if when else label
         return XpActivityViewData(
             title=str(item.get("title") or label),
             xp_text=f"+{int(item.get('xp') or 0)}",
-            meta_text=meta,
+            meta_text=f"{label} · {when}" if when else label,
         )
 
     # ------------------------------------------------------------------
-    # Formatadores privados (texto/número -> texto de apresentação)
+    # Formatadores privados (fato -> texto de apresentação)
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _day_of(item: dict) -> date:
+        return date.fromisoformat(item["date"])
+
+    def _day_name(self, item: dict) -> str:
+        day = self._day_of(item)
+        if day == date.today():
+            return "Hoje"
+        return f"{WEEKDAYS[day.weekday()]} {day:%d/%m}"
+
+    def _bar_label(self, item: dict) -> str:
+        day = self._day_of(item)
+        return "Hoje" if day == date.today() else WEEKDAYS[day.weekday()]
+
+    def _event_when(self, start: str) -> str:
+        moment = datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
+        clock = moment.strftime("%H:%M")
+        delta = (moment.date() - date.today()).days
+        if delta <= 0:
+            return f"hoje {clock}"
+        if delta == 1:
+            return f"amanhã {clock}"
+        if delta < 7:
+            return f"{WEEKDAYS[moment.weekday()].lower()} {clock}"
+        return f"{moment:%d/%m} {clock}"
+
+    def _progress_text(self, current: float, target: int, unit: str) -> str:
+        shown = int(current * 10) / 10  # 9,99 h nunca aparece como 10
+        text = str(int(shown)) if shown == int(shown) else str(shown).replace(".", ",")
+        suffix = " h" if unit == "horas de foco" else ""
+        return f"{text} de {target}{suffix}"
 
     def _format_minutes(self, minutes: int) -> str:
         hours, remainder = divmod(max(0, minutes), 60)
@@ -265,22 +350,7 @@ class DashboardViewModel(QObject):
             return f"ontem {clock}"
         return f"{moment.strftime('%d/%m')} {clock}"
 
-    def _streak_value_text(self, streak: int) -> str:
-        return "1 dia seguido" if streak == 1 else f"{streak} dias seguidos"
-
-    def _streak_hint_text(self, streak: int) -> str:
+    def _streak_text(self, streak: int) -> str:
         if streak <= 0:
-            return "Comece hoje para abrir sua sequência."
-        if streak < 3:
-            return "Sua consistência já começou a aparecer."
-        if streak < 7:
-            return "Boa fase. Continue protegendo esse ritmo."
-        return "Sequência forte. Hoje vale ouro."
-
-    def _goal_hint_text(self, current: int, target: int) -> str:
-        if current >= target:
-            return "Meta concluída. Excelente consistência."
-        remaining = max(0, target - current)
-        if remaining == 1:
-            return "Falta 1 sessão para fechar sua meta."
-        return f"Faltam {remaining} sessões para completar o dia."
+            return ""
+        return "1 dia seguido" if streak == 1 else f"{streak} dias seguidos"

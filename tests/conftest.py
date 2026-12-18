@@ -59,6 +59,20 @@ def wall() -> FakeWallClock:
     return FakeWallClock()
 
 
+@pytest.fixture(autouse=True)
+def banco_isolado(tmp_path, monkeypatch):
+    """Trava de segurança: nenhum teste pode tocar no organizador.db real."""
+    monkeypatch.setenv("WORK_ORGANIZER_DB", str(tmp_path / "isolado.db"))
+
+
+@pytest.fixture
+def sem_conquistas(monkeypatch):
+    """Para testar as regras base de XP sem o bônus das conquistas."""
+    from backend.services import xp_service
+
+    monkeypatch.setattr(xp_service, "ACHIEVEMENTS", ())
+
+
 @pytest.fixture
 def db_path(tmp_path, monkeypatch) -> Path:
     """Banco SQLite temporário com a tabela `pomodoro`, ligado ao repositório."""

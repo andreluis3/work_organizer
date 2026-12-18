@@ -16,26 +16,29 @@ fatos e decide sozinho como apresentá-los.
 from __future__ import annotations
 
 import getpass
+import logging
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from backend.database.agenda_repository import AgendaRepository
 from backend.database.dashboard_repository import DashboardRepository
+from backend.services.evolution_service import EvolutionService
 from backend.services.forest_service import ForestService, ForestSnapshot
 from backend.services.task_service import TaskService
+from backend.services.xp_catalog import patente_for_level
 from backend.services.xp_service import XPService, get_xp_service
 
-SNAPSHOT_SCHEMA_VERSION = 1
+SNAPSHOT_SCHEMA_VERSION = 2
 
-LEVEL_TITLES = [
-    "Deep Worker",
-    "Momentum Builder",
-    "Focus Ranger",
-    "Flow Architect",
-    "Master of Consistency",
-]
+logger = logging.getLogger(__name__)
 
 DEFAULT_GOAL_TARGET = 5
 RECENT_XP_LIMIT = 3
+FOREST_DAYS = 18
+OPEN_TASKS_LIMIT = 4
+UPCOMING_EVENTS_LIMIT = 3
+NEXT_ACHIEVEMENTS_LIMIT = 2
 
 
 @dataclass(slots=True)
@@ -83,6 +86,27 @@ class DashboardSnapshot:
 
     xp_total: int = 0
     """XP total acumulado (todas as atividades, desde sempre)."""
+
+    patente: str = ""
+    next_patente: str | None = None
+    xp_today: int = 0
+    xp_week: int = 0
+
+    daily_focus: list[dict] = field(default_factory=list)
+    """Últimos 18 dias: [{"date", "weekday", "minutes", "sessions"}, ...]."""
+
+    open_tasks: list[dict] = field(default_factory=list)
+    """[{"title": "...", "status": "pendente|pausada|concluida"}, ...]."""
+
+    tasks_done_today: int = 0
+
+    upcoming_events: list[dict] = field(default_factory=list)
+    """[{"title": "...", "start": "2026-12-15 14:00:00"}, ...] — próximos."""
+
+    current_course_percent: int | None = None
+
+    next_achievements: list[dict] = field(default_factory=list)
+    """[{"name", "rarity", "current", "target", "unit", "percent"}, ...]."""
 
     recent_xp: list[dict] = field(default_factory=list)
     """[{"activity_type": "task_completed", "title": "...", "xp": 50,
@@ -160,6 +184,17 @@ class DashboardSnapshot:
             },
             "week_focus": [dict(item) for item in self.week_focus],
             "task_focus": [dict(item) for item in self.task_focus],
+            "evolution": {
+                "patente": self.patente,
+                "next_patente": self.next_patente,
+                "xp_today": self.xp_today,
+                "xp_week": self.xp_week,
+                "next_achievements": [dict(item) for item in self.next_achievements],
+            },
+            "daily_focus": [dict(item) for item in self.daily_focus],
+            "open_tasks": [dict(item) for item in self.open_tasks],
+            "tasks_done_today": self.tasks_done_today,
+            "upcoming_events": [dict(item) for item in self.upcoming_events],
         }
 
 
@@ -170,11 +205,15 @@ class DashboardService:
         forest_service: ForestService | None = None,
         task_service: TaskService | None = None,
         xp_service: XPService | None = None,
+        agenda_repository: AgendaRepository | None = None,
+        evolution_service: EvolutionService | None = None,
     ) -> None:
         self.repository = repository or DashboardRepository()
         self.forest_service = forest_service or ForestService()
         self.task_service = task_service or TaskService()
         self.xp_service = xp_service or get_xp_service()
+        self.agenda_repository = agenda_repository or AgendaRepository()
+        self.evolution_service = evolution_service or EvolutionService(xp_service=self.xp_service)
 
     # ------------------------------------------------------------------
     # API pública
@@ -189,7 +228,8 @@ class DashboardService:
 
         last_session = self._build_last_session(self.repository.get_last_session())
         last_task_name, last_task_progress, last_task_status = self._build_last_task()
-        course_name, course_lesson, course_progress = self._build_current_course()
+        course_name, course_lesson, course_progress, course_percent = self._build_current_course()
+        evolution = self.evolution_service.get_snapshot()
 
         return DashboardSnapshot(
             user_name=self._get_user_name(),
@@ -219,6 +259,16 @@ class DashboardService:
             task_focus=self._build_task_focus(),
             xp_total=xp_progress.total_xp,
             recent_xp=self._build_recent_xp(),
+            patente=evolution.patente,
+            next_patente=evolution.next_patente,
+            xp_today=evolution.xp_today,
+            xp_week=evolution.xp_week,
+            daily_focus=self.repository.get_daily_focus(FOREST_DAYS),
+            open_tasks=self._build_open_tasks(),
+            tasks_done_today=self.repository.count_tasks_done_today(),
+            upcoming_events=self._build_upcoming_events(),
+            current_course_percent=course_percent,
+            next_achievements=self._build_next_achievements(evolution),
         )
 
     def get_dynamic_message(self, snapshot: DashboardSnapshot) -> str:
@@ -251,8 +301,7 @@ class DashboardService:
         ]
 
     def _resolve_level_title(self, level: int) -> str:
-        index = min(len(LEVEL_TITLES) - 1, max(0, level - 1))
-        return LEVEL_TITLES[index]
+        return patente_for_level(level)
 
     def _compute_streak(self) -> int:
         day_strings = self.repository.get_session_days()
@@ -321,10 +370,10 @@ class DashboardService:
         status = self._format_task_status(latest.get("status"))
         return latest.get("title", "Task recente"), progress, status
 
-    def _build_current_course(self) -> tuple[str | None, str | None, str | None]:
+    def _build_current_course(self) -> tuple[str | None, str | None, str | None, int | None]:
         courses = [task for task in self.task_service.list_tasks() if task.get("type") == "course"]
         if not courses:
-            return None, None, None
+            return None, None, None, None
 
         latest = sorted(
             courses,
@@ -342,7 +391,60 @@ class DashboardService:
             completed = int(round((progress / 100) * total))
             progress_label = f"{completed}/{total} aulas"
 
-        return latest.get("title", "Curso atual"), lesson, progress_label
+        return latest.get("title", "Curso atual"), lesson, progress_label, max(0, min(100, progress))
+
+    # ------------------------------------------------------------------
+    # Hoje: tarefas, agenda e próximas conquistas
+    # ------------------------------------------------------------------
+
+    def _build_open_tasks(self) -> list[dict]:
+        """Abertas por prioridade e recência; concluídas hoje vêm depois."""
+        tasks = [task for task in self.task_service.list_tasks() if task.get("type") != "course"]
+        today = date.today().isoformat()
+
+        def recency(task: dict) -> str:
+            return task.get("updated_at") or task.get("created_at") or ""
+
+        opened = [task for task in tasks if task.get("status") != "concluida"]
+        opened.sort(key=recency, reverse=True)
+        opened.sort(key=lambda task: int(task.get("prioridade") or 1), reverse=True)
+        done_today = [
+            task for task in tasks
+            if task.get("status") == "concluida" and recency(task)[:10] == today
+        ]
+        done_today.sort(key=recency, reverse=True)
+        chosen = (opened + done_today)[:OPEN_TASKS_LIMIT]
+        return [{"title": task.get("title") or "Sem título", "status": task["status"]} for task in chosen]
+
+    def _build_upcoming_events(self) -> list[dict]:
+        try:
+            rows = self.agenda_repository.list_upcoming(datetime.now(), UPCOMING_EVENTS_LIMIT)
+        except sqlite3.Error:
+            logger.exception("Não foi possível ler a agenda; seguindo sem eventos.")
+            return []
+        return [
+            {"title": row["title"], "start": row["start"].strftime("%Y-%m-%d %H:%M:%S")}
+            for row in rows
+        ]
+
+    def _build_next_achievements(self, evolution) -> list[dict]:
+        # Só o que ainda falta: uma meta já batida, mas não reconhecida, não é "próxima".
+        pending = [
+            item for item in evolution.achievements
+            if not item.unlocked and item.current < item.achievement.target
+        ]
+        pending.sort(key=lambda item: item.current / item.achievement.target, reverse=True)
+        return [
+            {
+                "name": item.achievement.name,
+                "rarity": item.achievement.rarity,
+                "current": item.current,
+                "target": item.achievement.target,
+                "unit": item.achievement.unit,
+                "percent": int(min(1.0, item.current / item.achievement.target) * 100),
+            }
+            for item in pending[:NEXT_ACHIEVEMENTS_LIMIT]
+        ]
 
     def _task_progress_label(self, task: dict) -> str:
         if str(task.get("status") or "").lower() in ("concluida", "done"):

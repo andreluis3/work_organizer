@@ -27,6 +27,8 @@ from backend.services.xp_service import (
 )
 
 
+pytestmark = pytest.mark.usefixtures("sem_conquistas")
+
 class FakeRepository:
     """Só o que o DashboardService precisa, sem tocar no banco real."""
 

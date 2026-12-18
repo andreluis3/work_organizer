@@ -25,6 +25,8 @@ from backend.services.xp_service import (
     level_progress,
 )
 
+pytestmark = pytest.mark.usefixtures("sem_conquistas")
+
 FAR_FUTURE = "9999-12-31 00:00:00"
 
 

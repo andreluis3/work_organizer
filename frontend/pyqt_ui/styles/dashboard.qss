@@ -285,6 +285,10 @@ QFrame#dbToast[kind="levelup"] {
     background-color: #151227;
     border: 1px solid #6D4FE0;
 }
+QFrame#dbToast[kind="achievement"] {
+    background-color: #1C1710;
+    border: 1px solid #B8860B;
+}
 QLabel#dbToastBadge {
     min-width: 40px;
     max-width: 40px;
@@ -308,3 +312,62 @@ QLabel#dbToastSubtitle {
     font-size: 12px;
     background: transparent;
 }
+
+/* ---------- Dashboard novo: patente, foco, hoje e painéis ---------- */
+
+QLabel#dbPatente {
+    color: #F3F6FB;
+    font-size: 42px;
+    font-weight: 800;
+    background: transparent;
+}
+QLabel#dbStatValue {
+    color: #F3F6FB;
+    font-size: 24px;
+    font-weight: 700;
+    background: transparent;
+}
+QPushButton#dbLinkButton {
+    background: transparent;
+    color: #00F5FF;
+    border: 1px solid #1E3A46;
+    border-radius: 10px;
+    padding: 11px 18px;
+    font-size: 14px;
+}
+QPushButton#dbLinkButton:hover { background-color: #142330; }
+QPushButton#dbLinkButton:focus { border: 1px solid #00F5FF; }
+
+QFrame#dbSegment { background-color: #101318; border: none; border-radius: 10px; }
+QPushButton#dbTab {
+    background: transparent;
+    color: #9AA6B8;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+}
+QPushButton#dbTab:hover { color: #F3F6FB; }
+QPushButton#dbTab:checked { background-color: #222731; color: #F3F6FB; }
+QPushButton#dbTab:focus { border: 1px solid #00F5FF; }
+
+QLabel#dbSubhead { color: #9AA6B8; font-size: 12px; background: transparent; }
+QLabel#dbRowTitle { color: #E6ECF5; font-size: 14px; background: transparent; }
+QLabel#dbRowTitle[state="concluida"] { color: #6B778A; }
+QLabel#dbRowMeta { color: #9AA6B8; font-size: 12px; background: transparent; }
+QLabel#dbTaskDot { border: 2px solid #3A4352; border-radius: 6px; background: transparent; }
+QLabel#dbTaskDot[state="pausada"] { border-color: #FB923C; }
+QLabel#dbTaskDot[state="concluida"] { border-color: #00F5FF; background-color: #00F5FF; }
+
+QProgressBar#dbBar { background-color: #222731; border: none; border-radius: 4px; }
+QProgressBar#dbBar::chunk {
+    border-radius: 4px;
+    background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 0, stop: 0 #00F5FF, stop: 1 #8B5CF6);
+}
+QLabel#dbRarity { font-size: 12px; font-weight: 700; background: transparent; }
+QLabel#dbRarity[rarity="Comum"] { color: #9AA6B8; }
+QLabel#dbRarity[rarity="Incomum"] { color: #22C55E; }
+QLabel#dbRarity[rarity="Rara"] { color: #38BDF8; }
+QLabel#dbRarity[rarity="Épica"] { color: #A78BFA; }
+QLabel#dbRarity[rarity="Lendária"] { color: #FB923C; }
+QLabel#dbRarity[rarity="Divino"] { color: #FACC15; }

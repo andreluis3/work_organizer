@@ -1,110 +1,148 @@
+# frontend/pyqt_ui/widgets/sidebar.py
+"""
+Sidebar reutilizável da nova interface PyQt6.
+
+Migração do frontend/telas/sidebar.py (CustomTkinter). Não conhece
+MainWindow, QStackedWidget nem AppState — apenas emite sinais.
+"""
+
 from __future__ import annotations
 
-import customtkinter as ctk
+from pathlib import Path
 
-from frontend.ui_assets import load_icon
+from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, Qt, pyqtSignal
+from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QSize
+from PyQt6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout
+
+# frontend/pyqt_ui/widgets/sidebar.py -> frontend/assets/icons
+ICON_DIR = Path(__file__).resolve().parents[2] / "assets" / "icons"
+
+# (chave interna, rótulo exibido, arquivo do ícone)
+NAV_ITEMS = [
+    ("dashboard", "Dashboard", "dashboard.svg"),
+    ("tasks", "Tasks", "tasks.svg"),
+    ("agenda", "Agenda", "agenda.svg"),
+    ("notes", "Notes", "Notes.svg"),
+    ("focus", "Focus", "FocusWatch.svg"),
+    ("evolution", "XP & Evolução", ""),  # sem ícone próprio por enquanto
+    ("settings", "Configurações", "config.svg"),
+]
 
 
-class Sidebar(ctk.CTkFrame):
-    def __init__(self, master, controller):
-        super().__init__(master, fg_color="#0f172a", corner_radius=0, width=235)
+def _load_icon(filename: str) -> QIcon:
+    path = ICON_DIR / filename
+    if not filename or not path.exists():
+        return QIcon()
+    return QIcon(str(path))
 
-        self.controller = controller
-        self.expanded_width = 235
-        self.collapsed_width = 74
-        self._anim_job = None
 
-        self.grid_propagate(False)
-        self.grid_rowconfigure(99, weight=1)
+class Sidebar(QFrame):
+    """Sidebar colapsável. Comunica-se com o resto do app apenas via sinais."""
 
-        self.header = ctk.CTkLabel(
-            self,
-            text="WORKFLOW",
-            font=("Segoe UI", 18, "bold"),
-            text_color="#f6f8fc",
-            anchor="w",
-        )
-        self.header.grid(row=0, column=0, sticky="ew", padx=16, pady=(18, 16))
+    navigation_requested = pyqtSignal(str)
+    collapsed_changed = pyqtSignal(bool)
 
-        self.toggle_btn = ctk.CTkButton(
-            self,
-            text="◀",
-            width=34,
-            height=30,
-            corner_radius=8,
-            fg_color="#1e2a3f",
-            hover_color="#2a3954",
-            command=self.controller.toggle_sidebar,
-        )
-        self.toggle_btn.grid(row=0, column=1, sticky="e", padx=(0, 10), pady=(18, 16))
+    EXPANDED_WIDTH = 235
+    COLLAPSED_WIDTH = 74
+    ANIMATION_MS = 220
 
-        self._buttons: dict[str, ctk.CTkButton] = {}
+    def __init__(self, start_collapsed: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("sidebar")
+
+        self._collapsed = False
+        self._buttons: dict[str, QPushButton] = {}
         self._labels: dict[str, str] = {}
 
-        items = [
-            ("dashboard", "Dashboard", "home.png"),
-            ("tasks", "Tasks", "task.png"),
-            ("agenda", "Calendar", "calendar.png"),
-            ("notes", "Notes", "leaf.png"),
-            ("focus", "Focus", "png1.png"),
-            ("settings", "Settings", "png2.png"),
-        ]
+        self.setMinimumWidth(0)
+        self.setMaximumWidth(self.EXPANDED_WIDTH)
 
-        for row, (key, label, icon_name) in enumerate(items, start=1):
-            btn = ctk.CTkButton(
-                self,
-                text=label,
-                image=load_icon(icon_name),
-                compound="left",
-                anchor="w",
-                height=42,
-                corner_radius=10,
-                fg_color="transparent",
-                hover_color="#1a2740",
-                text_color="#c5d2e8",
-                command=lambda name=key: self.controller.show_screen(name),
-            )
-            btn.grid(row=row, column=0, columnspan=2, sticky="ew", padx=10, pady=4)
-            self._buttons[key] = btn
+        self._build_ui()
+
+        self._animation = QPropertyAnimation(self, b"maximumWidth", self)
+        self._animation.setDuration(self.ANIMATION_MS)
+        self._animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+        if start_collapsed:
+            self._collapsed = True
+            self.setMaximumWidth(self.COLLAPSED_WIDTH)
+            self._apply_collapsed_labels(True)
+            self.toggle_btn.setText("▶")
+
+    # ------------------------------------------------------------------
+    # Construção da UI
+    # ------------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 18, 12, 18)
+        layout.setSpacing(4)
+
+        self.brand_label = QLabel("WORKFLOW")
+        self.brand_label.setObjectName("sidebarBrand")
+        layout.addWidget(self.brand_label)
+
+        self.toggle_btn = QPushButton("◀")
+        self.toggle_btn.setObjectName("sidebarToggle")
+        self.toggle_btn.setFixedSize(28, 28)
+        self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.toggle_btn.clicked.connect(self._toggle_collapse)
+        layout.addWidget(self.toggle_btn)
+        layout.addSpacing(12)
+
+        for key, label, icon_filename in NAV_ITEMS:
+            button = QPushButton(label.replace("&", "&&"))
+            button.setObjectName("sidebarButton")
+            button.setIcon(_load_icon(icon_filename))
+            button.setIconSize(QSize(18, 18))
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked, k=key: self.navigation_requested.emit(k))
+            layout.addWidget(button)
+
+            self._buttons[key] = button
             self._labels[key] = label
 
-        self.grid_columnconfigure(0, weight=1)
+        layout.addStretch(1)
 
-    def set_active(self, screen_name: str) -> None:
-        for key, button in self._buttons.items():
-            if key == screen_name:
-                button.configure(fg_color="#22395e", text_color="#f8fbff")
-            else:
-                button.configure(fg_color="transparent", text_color="#c5d2e8")
+    # ------------------------------------------------------------------
+    # API pública
+    # ------------------------------------------------------------------
 
-    def set_collapsed(self, collapsed: bool) -> None:
-        if self._anim_job is not None:
-            self.after_cancel(self._anim_job)
+    def set_active(self, key: str) -> None:
+        for item_key, button in self._buttons.items():
+            button.setChecked(item_key == key)
 
-        target_width = self.collapsed_width if collapsed else self.expanded_width
-        self._animate_width(target_width)
-        self.toggle_btn.configure(text="▶" if collapsed else "◀")
+    def is_collapsed(self) -> bool:
+        return self._collapsed
 
+    # ------------------------------------------------------------------
+    # Collapse / expand
+    # ------------------------------------------------------------------
+
+    def _toggle_collapse(self) -> None:
+        self._collapsed = not self._collapsed
+        target_width = self.COLLAPSED_WIDTH if self._collapsed else self.EXPANDED_WIDTH
+
+        self._apply_collapsed_labels(self._collapsed)
+        self.toggle_btn.setText("▶" if self._collapsed else "◀")
+
+        self._animation.stop()
+        self._animation.setStartValue(self.maximumWidth())
+        self._animation.setEndValue(target_width)
+        self._animation.start()
+
+        self.collapsed_changed.emit(self._collapsed)
+
+    def _apply_collapsed_labels(self, collapsed: bool) -> None:
         if collapsed:
-            self.header.configure(text="WF", anchor="center")
+            self.brand_label.setText("WF")
             for key, button in self._buttons.items():
-                button.configure(text="", anchor="center")
+                button.setText("XP" if button.icon().isNull() else "")
+                button.setToolTip(self._labels[key])
         else:
-            self.header.configure(text="WORKFLOW", anchor="w")
+            self.brand_label.setText("WORKFLOW")
             for key, button in self._buttons.items():
-                button.configure(text=self._labels[key], anchor="w")
-
-    
-
-    def _animate_width(self, target_width: int) -> None:
-        current_width = self.winfo_width()
-        if current_width <= 1:
-            current_width = self.expanded_width
-
-        if abs(current_width - target_width) <= 3:
-            self.configure(width=target_width)
-            return
-
-        step = 12 if target_width > current_width else -15
-        self.configure(width=current_width + step)
-        self._anim_job = self.after(12, lambda: self._animate_width(target_width))
+                button.setText(self._labels[key].replace("&", "&&"))
+                button.setToolTip("")

@@ -12,6 +12,7 @@ compartilhada de get_xp_service(), qualquer XP concedido no app chega aqui.
 
 from __future__ import annotations
 
+from PyQt6 import sip
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from backend.services.xp_service import XPGrantResult, XPService, get_xp_service
@@ -20,6 +21,7 @@ ACTIVITY_LABELS = {
     "task_completed": "Tarefa concluída",
     "pomodoro_focus": "Sessão de foco",
     "course_lesson": "Aula assistida",
+    "achievement": "Conquista desbloqueada",
 }
 
 
@@ -43,6 +45,9 @@ class XPNotifier(QObject):
         self._service.remove_listener(self._on_grant)
 
     def _on_grant(self, result: XPGrantResult) -> None:
+        if sip.isdeleted(self):  # o Qt já destruiu o objeto C++
+            self.dispose()
+            return
         self.xp_gained.emit(result)
         if result.leveled_up:
             self.level_up.emit(result)
@@ -52,8 +57,15 @@ _notifier: XPNotifier | None = None
 
 
 def get_xp_notifier() -> XPNotifier:
-    """Instância única. Criar só depois do QApplication existir."""
+    """Instância única. Criar só depois do QApplication existir.
+
+    Se o Qt tiver destruído o QObject anterior (QApplication recriado), cria
+    outro em vez de devolver uma referência morta.
+    """
     global _notifier
+    if _notifier is not None and sip.isdeleted(_notifier):
+        _notifier.dispose()
+        _notifier = None
     if _notifier is None:
         _notifier = XPNotifier()
     return _notifier

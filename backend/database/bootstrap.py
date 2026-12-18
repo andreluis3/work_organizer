@@ -28,7 +28,7 @@ from backend.database.conexao import esta_empacotado, get_db_path
 logger = logging.getLogger(__name__)
 
 # Versão do esquema (PRAGMA user_version). Sobe a cada etapa com migração.
-SCHEMA_VERSION_ALVO = 1
+SCHEMA_VERSION_ALVO = 2
 
 ENV_PERMITIR_BANCO_NOVO = "WORK_ORGANIZER_ALLOW_NEW_DB"
 
@@ -66,7 +66,14 @@ def _migracao_v1(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER DEFAULT 0")
 
 
-MIGRACOES = {1: _migracao_v1}
+def _migracao_v2(conn: sqlite3.Connection) -> None:
+    """Agenda persistente: só cria a tabela `events` (aditiva)."""
+    from backend.database import agenda_repository
+
+    agenda_repository.ensure_schema(conn)
+
+
+MIGRACOES = {1: _migracao_v1, 2: _migracao_v2}
 
 
 def _aplicar_migracoes(caminho: Path) -> int:

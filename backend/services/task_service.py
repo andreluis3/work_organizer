@@ -106,7 +106,7 @@ class TaskService:
             if task is not None and completed > 0:
                 xp_uid = self.repository.ensure_xp_uid(conn, task_id)
                 result = self.xp_service.grant_course_lessons(
-                    conn, xp_uid, task_id, task.get("title"), completed
+                    conn, xp_uid, task_id, task.get("title"), completed, total_lessons=total
                 )
         self.xp_service.publish(result)
         return progress

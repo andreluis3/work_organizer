@@ -110,7 +110,6 @@ class MainWindow(QMainWindow):
         self.toast_host = XpToastHost(central)
         notifier = get_xp_notifier()
         notifier.xp_gained.connect(self._on_xp_gained)
-        notifier.level_up.connect(self._on_level_up)
 
     # ------------------------------------------------------------------
     # Sistema de navegação
@@ -230,11 +229,7 @@ class MainWindow(QMainWindow):
 
     def _on_xp_gained(self, result) -> None:
         if self.app_state.notifications_enabled:
-            self.toast_host.show_xp(result)
-
-    def _on_level_up(self, result) -> None:
-        if self.app_state.notifications_enabled:
-            self.toast_host.show_level_up(result)
+            self.toast_host.show_result(result)
 
     def _apply_theme(self) -> None:
         self.setStyleSheet(load_stylesheet())

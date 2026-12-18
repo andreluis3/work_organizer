@@ -18,21 +18,39 @@ class Event:
 
 
 class AgendaManager:
-    def __init__(self):
+    """Regras da agenda. Com `repository`, os eventos são gravados no banco;
+    sem ele, ficam só em memória (usado em testes e protótipos)."""
+
+    def __init__(self, repository=None):
+        self._repository = repository
         self.events: list[Event] = []
         self._next_id = 1
+        if repository is not None:
+            self.events = [Event(**row) for row in repository.list_all()]
 
     def add_event(self, event: Event) -> Event:
         if event.end <= event.start:
             raise ValueError("Horário final deve ser maior que o inicial.")
         if event.id is None:
-            event.id = self._next_id
-            self._next_id += 1
+            if self._repository is not None:
+                event.id = self._repository.insert(
+                    {
+                        "title": event.title, "start": event.start, "end": event.end,
+                        "description": event.description, "priority": event.priority,
+                        "category": event.category, "color": event.color,
+                        "recurring": event.recurring,
+                    }
+                )
+            else:
+                event.id = self._next_id
+                self._next_id += 1
         self.events.append(event)
         self.events.sort(key=lambda item: item.start)
         return event
 
     def remove_event(self, event_id: int) -> None:
+        if self._repository is not None:
+            self._repository.delete(event_id)
         self.events = [event for event in self.events if event.id != event_id]
 
     def get_events_day(self, day: date) -> list[Event]:

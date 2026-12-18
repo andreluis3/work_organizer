@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from backend.database.conexao import conectar
+from backend.database.conexao import conectar, transacao
 
 # Marcadores gravados em `observacao` para distinguir sessões concluídas de
 # sessões finalizadas antecipadamente. Não há coluna de tipo/status na tabela
@@ -26,15 +26,23 @@ class PomodoroRepository:
     sessões parciais; a contagem de "sessões concluídas" ignora as parciais.
     """
 
+    @staticmethod
+    def transaction():
+        """Transação para gravar a sessão e o XP juntos (ou nenhum dos dois)."""
+        return transacao()
+
     def registrar_sessao(
         self,
-        tarefa_id: int,
+        tarefa_id: int | None,
         inicio: datetime,
         fim: datetime,
         duracao_min: int,
         observacao: str | None = None,
-    ) -> None:
-        conn = conectar()
+        conn=None,
+    ) -> int:
+        """Grava a sessão e devolve o id. Com `conn`, quem chamou faz o commit."""
+        own = conn is None
+        conn = conn or conectar()
         try:
             cursor = conn.cursor()
             cursor.execute(
@@ -44,9 +52,12 @@ class PomodoroRepository:
                 """,
                 (tarefa_id, inicio.isoformat(sep=" "), fim.isoformat(sep=" "), duracao_min, observacao),
             )
-            conn.commit()
+            if own:
+                conn.commit()
+            return cursor.lastrowid
         finally:
-            conn.close()
+            if own:
+                conn.close()
 
     def obter_totais(self) -> tuple[int, int]:
         """Retorna (minutos focados, sessões concluídas) considerando todo o histórico.

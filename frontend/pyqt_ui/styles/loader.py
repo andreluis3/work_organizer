@@ -21,6 +21,7 @@ STYLE_FILES = [
     "dialogs.qss",
     "notes.qss",
     "focus.qss",
+    "evolution.qss",
 ]
 
 

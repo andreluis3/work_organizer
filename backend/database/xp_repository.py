@@ -29,6 +29,9 @@ BASELINE_MARKER = "baseline_v1"
 ACTIVITY_TASK_COMPLETED = "task_completed"
 ACTIVITY_POMODORO_FOCUS = "pomodoro_focus"
 ACTIVITY_COURSE_LESSON = "course_lesson"
+ACTIVITY_COURSE_COMPLETED = "course_completed"  # registro durável, sempre 0 XP
+ACTIVITY_ACHIEVEMENT = "achievement"            # desbloqueio permanente
+ACHIEVEMENTS_MARKER = "achievements_v1"
 
 
 def _now_str() -> str:
@@ -282,3 +285,96 @@ def fetch_recent_events(limit: int = 10) -> list[dict]:
         return [dict(row) for row in rows]
     finally:
         conn.close()
+
+
+# ----------------------------------------------------------------------
+# Conquistas (gravadas no próprio xp_events: UNIQUE impede repetir)
+# ----------------------------------------------------------------------
+
+def achievements_active(conn: sqlite3.Connection | None = None) -> bool:
+    """True depois do reconhecimento retroativo inicial."""
+    own = conn is None
+    conn = conn or conectar()
+    try:
+        return conn.execute(
+            "SELECT 1 FROM xp_meta WHERE key = ?", (ACHIEVEMENTS_MARKER,)
+        ).fetchone() is not None
+    finally:
+        if own:
+            conn.close()
+
+
+def mark_achievements_active(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO xp_meta (key, value) VALUES (?, ?)",
+        (ACHIEVEMENTS_MARKER, _now_str()),
+    )
+
+
+def backfill_completed_courses(conn: sqlite3.Connection) -> None:
+    """Registra cursos já em 100% antes que a limpeza de 48h os apague."""
+    if not (_table_exists(conn, "tasks") and _table_exists(conn, "courses")):
+        return
+    rows = conn.execute(
+        """
+        SELECT t.id AS task_id, t.xp_uid AS uid, t.title AS title
+        FROM tasks t JOIN courses c ON c.task_id = t.id
+        WHERE t.type = 'course' AND COALESCE(c.progress, 0) >= 100
+              AND COALESCE(t.xp_uid, '') <> ''
+        """
+    ).fetchall()
+    for row in rows:
+        insert_event(conn, ACTIVITY_COURSE_COMPLETED, row["uid"], 0, row["task_id"], row["title"])
+
+
+def fetch_metrics(conn: sqlite3.Connection) -> dict:
+    """Totais usados pelas conquistas."""
+    def count(activity: str) -> int:
+        return int(conn.execute(
+            "SELECT COUNT(*) FROM xp_events WHERE activity_type = ?", (activity,)
+        ).fetchone()[0])
+
+    minutes = 0
+    if _table_exists(conn, "pomodoro"):
+        minutes = int(conn.execute(
+            "SELECT COALESCE(SUM(duracao_min), 0) FROM pomodoro"
+        ).fetchone()[0])
+    return {
+        "tasks": count(ACTIVITY_TASK_COMPLETED),
+        "focus_minutes": minutes,
+        "courses": count(ACTIVITY_COURSE_COMPLETED),
+    }
+
+
+def fetch_unlocked(conn: sqlite3.Connection) -> dict[str, dict]:
+    rows = conn.execute(
+        "SELECT source_key, created_at, xp FROM xp_events WHERE activity_type = ?",
+        (ACTIVITY_ACHIEVEMENT,),
+    ).fetchall()
+    return {row["source_key"]: {"unlocked_at": row["created_at"], "xp": row["xp"]} for row in rows}
+
+
+def fetch_history(conn: sqlite3.Connection, activity_type: str | None, limit: int) -> list[dict]:
+    where, params = "WHERE xp > 0", []
+    if activity_type:
+        where += " AND activity_type = ?"
+        params.append(activity_type)
+    rows = conn.execute(
+        f"""
+        SELECT id, activity_type, source_id, title, xp, created_at FROM xp_events
+        {where} ORDER BY created_at DESC, id DESC LIMIT ?
+        """,
+        (*params, int(limit)),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def sum_xp_since(conn: sqlite3.Connection, since: str) -> int:
+    return int(conn.execute(
+        "SELECT COALESCE(SUM(xp), 0) FROM xp_events WHERE created_at >= ?", (since,)
+    ).fetchone()[0])
+
+
+def fetch_xp_timeline(conn: sqlite3.Connection) -> list[tuple[str, int]]:
+    rows = conn.execute("SELECT created_at, xp FROM xp_events WHERE xp > 0 ORDER BY id").fetchall()
+    return [(row["created_at"], int(row["xp"])) for row in rows]

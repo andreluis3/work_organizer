@@ -32,11 +32,20 @@ def pump(app, ms: int) -> None:
         time.sleep(0.005)
 
 
+def wait_for(app, condition, timeout_ms: int = 5000) -> None:
+    """Espera a condição em vez de dormir um tempo fixo (animações variam com a carga)."""
+    end = time.time() + timeout_ms / 1000
+    while time.time() < end and not condition():
+        app.processEvents()
+        time.sleep(0.005)
+
+
 @pytest.fixture
 def page(qapp, repository, clock, wall):
     page = FocusPage()
     service = page.view_model._controller._service
     service._clock, service._now = clock, wall          # tempo controlado pelo teste
+    service._xp = None                                  # aqui só a tela; o XP tem testes próprios
     page.view_model._audio.set_enabled(False)           # sem som nos testes de tela
     page.resize(1005, 704)
     page.show()
@@ -91,13 +100,13 @@ def test_iniciar_pausar_retomar(page, clock, wall, qapp):
 
 def test_split_flap_so_vira_o_digito_que_mudou(page, clock, wall, qapp):
     page._controls._primary_button.click()
-    pump(qapp, 400)                                         # deixa a virada inicial terminar
+    wait_for(qapp, lambda: not any(d.is_flipping for d in page._clock._digits))
     passar(page, clock, wall, 1)                            # 25:00 -> 24:59: vários dígitos mudam
-    pump(qapp, 400)
+    wait_for(qapp, lambda: not any(d.is_flipping for d in page._clock._digits))
     passar(page, clock, wall, 1)                            # 24:59 -> 24:58: só o último muda
     flipping = [d.is_flipping for d in page._clock._digits]
     assert flipping == [False, False, False, True]
-    pump(qapp, 400)
+    wait_for(qapp, lambda: not any(d.is_flipping for d in page._clock._digits))
     assert not any(d.is_flipping for d in page._clock._digits)
 
 
@@ -182,7 +191,8 @@ def test_metricas_contam_de_zero_ate_o_valor_real(page, repository, db_path, qap
         repository.registrar_sessao(1, inicio, inicio, 25, OBS_SESSAO_COMPLETA)
     page.on_show()
     assert page._metrics_panel._sessions_card._number.value == 0  # recomeçou do zero
-    pump(qapp, 1000)
+    wait_for(qapp, lambda: page._metrics_panel._sessions_card._value_label.text() == "3")
+    wait_for(qapp, lambda: page._metrics_panel._total_card._value_label.text() == "1h 15m")
     assert page._metrics_panel._sessions_card._value_label.text() == "3"
     assert page._metrics_panel._today_card._value_label.text() == "3 sessões"
     assert page._metrics_panel._total_card._value_label.text() == "1h 15m"
@@ -193,16 +203,17 @@ def test_metricas_contam_de_zero_ate_o_valor_real(page, repository, db_path, qap
 def test_popover_abre_fecha_e_a_altura_acompanha_o_modo(page, qapp):
     popover = page._settings_popover
     page._settings_button.click()
+    wait_for(qapp, lambda: popover.is_open and popover.isVisible())
     pump(qapp, 400)
     assert popover.is_open and popover.isVisible()
     altura_livre = popover.height()
 
     page._mode_selector._select(1)
-    pump(qapp, 500)
+    wait_for(qapp, lambda: popover.height() > altura_livre)
     assert popover.height() > altura_livre
 
     page._on_escape()
-    pump(qapp, 400)
+    wait_for(qapp, lambda: not popover.is_open and not popover.isVisible())
     assert not popover.is_open and not popover.isVisible()
 
 

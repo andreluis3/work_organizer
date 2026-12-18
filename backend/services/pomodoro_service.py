@@ -18,10 +18,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SESSION_MINUTES = 25
 
-# TODO(andré): tarefa_id fixo em 1, espelhando o comportamento legado.
-# Quando a integração real com Tasks for definida, trocar por um tarefa_id
-# selecionado pelo usuário (requer confirmação antes de mudar essa regra).
-DEFAULT_TAREFA_ID = 1
+# Sessões ainda não são ligadas a uma tarefa. O antigo valor fixo 1 violava a
+# FK para `tarefas` (tabela vazia) e a sessão não era gravada.
+DEFAULT_TAREFA_ID = None
 
 # Sessão de foco só vira registro no banco com pelo menos este tempo efetivo.
 MIN_RECORDED_MINUTES = 1
@@ -227,7 +226,12 @@ class PomodoroService:
         repository: PomodoroRepository | None = None,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = datetime.now,
+        xp_service=None,
     ) -> None:
+        # Sem xp_service a sessão é gravada sem pontuar (testes isolados).
+        self._xp = xp_service
+        if self._xp is not None:
+            self._xp.ensure_ready()
         self._repository = repository or PomodoroRepository()
         self._clock = clock
         self._now = now
@@ -398,17 +402,27 @@ class PomodoroService:
             return 0
 
         fim = max(self._now(), started_at + timedelta(seconds=effective_seconds))
+        session = dict(
+            tarefa_id=DEFAULT_TAREFA_ID,
+            inicio=started_at,
+            fim=fim,
+            duracao_min=duracao_min,
+            observacao=observacao,
+        )
         try:
-            self._repository.registrar_sessao(
-                tarefa_id=DEFAULT_TAREFA_ID,
-                inicio=started_at,
-                fim=fim,
-                duracao_min=duracao_min,
-                observacao=observacao,
-            )
+            if self._xp is None:
+                self._repository.registrar_sessao(**session)
+                return duracao_min
+            with self._repository.transaction() as conn:
+                session_id = self._repository.registrar_sessao(**session, conn=conn)
+                if observacao == OBS_SESSAO_COMPLETA:
+                    result = self._xp.grant_pomodoro_focus(conn, session_id)
+                else:
+                    result = self._xp.sync_achievements(conn)
         except Exception:
-            logger.exception("Falha ao registrar a sessão de foco; a sessão não foi gravada.")
+            logger.exception("Falha ao registrar a sessão de foco; nada foi gravado.")
             return 0
+        self._xp.publish(result)  # somente depois do commit
         return duracao_min
 
     # ---- métricas ----

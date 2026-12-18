@@ -55,7 +55,7 @@ class DashboardRepository:
             today = date.today().isoformat()
             cursor.execute(
                 """
-                SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COUNT(*) AS sessions
+                SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COALESCE(SUM(CASE WHEN observacao = 'Focus session parcial' THEN 0 ELSE 1 END), 0) AS sessions
                 FROM pomodoro
                 WHERE DATE(inicio) = DATE(?)
                 """,
@@ -82,7 +82,7 @@ class DashboardRepository:
                 current_day = today - timedelta(days=offset)
                 cursor.execute(
                     """
-                    SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COUNT(*) AS sessions
+                    SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COALESCE(SUM(CASE WHEN observacao = 'Focus session parcial' THEN 0 ELSE 1 END), 0) AS sessions
                     FROM pomodoro
                     WHERE DATE(inicio) = DATE(?)
                     """,
@@ -100,6 +100,61 @@ class DashboardRepository:
         finally:
             conn.close()
 
+    def get_daily_focus(self, days: int = 18) -> list[dict]:
+        """
+        Foco por dia dos últimos `days` dias (do mais antigo para hoje), com
+        zeros nos dias vazios. Sessões parciais somam minutos, não sessões.
+        [{"date": "2026-12-15", "weekday": 1, "minutes": 75, "sessions": 3}, ...]
+        """
+        today = date.today()
+        first = today - timedelta(days=days - 1)
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                """
+                SELECT DATE(inicio) AS day,
+                       COALESCE(SUM(duracao_min), 0) AS minutes,
+                       COALESCE(SUM(CASE WHEN observacao = 'Focus session parcial'
+                                         THEN 0 ELSE 1 END), 0) AS sessions
+                FROM pomodoro
+                WHERE DATE(inicio) >= DATE(?)
+                GROUP BY DATE(inicio)
+                """,
+                (first.isoformat(),),
+            ).fetchall()
+        finally:
+            conn.close()
+        by_day = {row["day"]: row for row in rows}
+        result = []
+        for offset in range(days):
+            current = first + timedelta(days=offset)
+            row = by_day.get(current.isoformat())
+            result.append(
+                {
+                    "date": current.isoformat(),
+                    "weekday": current.weekday(),
+                    "minutes": int(row["minutes"] or 0) if row else 0,
+                    "sessions": int(row["sessions"] or 0) if row else 0,
+                }
+            )
+        return result
+
+    def count_tasks_done_today(self) -> int:
+        """Tarefas concluídas hoje que renderam XP (o histórico de XP não se perde)."""
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS total FROM xp_events
+                WHERE activity_type = 'task_completed' AND xp > 0
+                      AND DATE(created_at) = DATE(?)
+                """,
+                (date.today().isoformat(),),
+            ).fetchone()
+            return int(row["total"] or 0)
+        finally:
+            conn.close()
+
     def get_totals(self) -> tuple[int, int]:
         """Retorna (minutos_totais, sessoes_totais) desde sempre."""
         conn = self._connect()
@@ -107,7 +162,7 @@ class DashboardRepository:
             cursor = conn.cursor()
             cursor.execute(
                 """
-                SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COUNT(*) AS sessions
+                SELECT COALESCE(SUM(duracao_min), 0) AS minutes, COALESCE(SUM(CASE WHEN observacao = 'Focus session parcial' THEN 0 ELSE 1 END), 0) AS sessions
                 FROM pomodoro
                 """
             )

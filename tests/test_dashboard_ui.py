@@ -20,6 +20,7 @@ pytest.importorskip("PyQt6")
 from datetime import date
 from types import SimpleNamespace
 
+from PyQt6.QtCore import QEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from backend.database.conexao import get_db_path
@@ -38,6 +39,8 @@ from frontend.pyqt_ui.widgets.dashboard.dashboard_charts import (
 from frontend.pyqt_ui.widgets.dashboard.dashboard_common import ElidedLabel
 from frontend.pyqt_ui.widgets.xp_toast import XpToastHost
 
+
+pytestmark = pytest.mark.usefixtures("sem_conquistas")
 
 @pytest.fixture(scope="module")
 def qapp():
@@ -62,6 +65,15 @@ class FakeRepository:
 class FakeForest:
     def build(self, total_sessions):
         return SimpleNamespace(trees=["🌳"] * 3, message="Sua floresta está crescendo")
+
+
+@pytest.fixture(autouse=True)
+def limpar_widgets(qapp):
+    """Destrói de verdade as páginas criadas no teste: animações órfãs travam o
+    relógio unificado do Qt e deixavam testes de outros módulos instáveis."""
+    yield
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
 
 
 @pytest.fixture
@@ -144,42 +156,28 @@ def test_notifier_emits_gain_and_level_up(env, qapp):
         notifier.level_up.disconnect(ups.append)
 
 
-def test_toast_host_shows_stacks_and_dismisses(env, qapp):
+def test_toast_host_shows_one_at_a_time_in_order(env, qapp):
     parent = QWidget()
     parent.resize(900, 600)
     parent.show()
     host = XpToastHost(parent)
     result = SimpleNamespace(
         xp_gained=50, awarded_events=1, activity_type="task_completed",
-        title="Relatório", level_after=2,
+        title="Relatório", level_after=2, leveled_up=True,
+        achievements=(SimpleNamespace(name="Primeiro Passo", rarity="Comum", xp=50),),
     )
-    host.show_xp(result)
-    host.show_level_up(result)
+    host.show_result(result)
     qapp.processEvents()
-    assert len(host._toasts) == 2
-    first, second = host._toasts
-    assert first.title_label.text() == "+50 XP"
-    assert second.title_label.text() == "Subiu de nível!"
-    assert first.geometry().right() <= parent.width()      # dentro da janela
-    assert first.geometry().bottom() < second.geometry().top()  # o mais novo fica no canto; o antigo sobe
-    for toast in list(host._toasts):
+
+    titles = []
+    while host._toasts:
+        assert len(host._toasts) == 1
+        toast = host._toasts[0]
+        assert toast.geometry().right() <= parent.width()
+        titles.append(toast.title_label.text())
         toast.dismiss()
-    qapp.processEvents()
-    assert host._toasts == []
-    parent.deleteLater()
-
-
-def test_toast_stack_is_capped(env, qapp):
-    parent = QWidget()
-    parent.resize(900, 600)
-    parent.show()
-    host = XpToastHost(parent)
-    result = SimpleNamespace(xp_gained=10, awarded_events=1, activity_type="pomodoro_focus",
-                             title=None, level_after=1)
-    for _ in range(10):
-        host.show_xp(result)
-    qapp.processEvents()
-    assert len(host._toasts) <= 4
+    assert titles == ["+50 XP", "Conquista desbloqueada", "Subiu de nível!", "Nova patente"]
+    assert host.pending == 0
     parent.deleteLater()
 
 
